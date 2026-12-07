@@ -1,0 +1,6 @@
+requests
+fastapi
+uvicorn
+streamlit
+pandas
+plotly

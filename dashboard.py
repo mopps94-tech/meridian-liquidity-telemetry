@@ -123,6 +123,23 @@ try:
             fig.add_trace(go.Bar(x=sub["local_ts"], y=sub["stress_bps"], name="1m Spread Uncertainty (BPS)", marker=dict(color="rgba(239, 68, 68, 0.82)", line=dict(width=0)), hovertemplate="Spread: %{y:.2f} BPS<extra></extra>"), secondary_y=False)
             fig.add_trace(go.Scatter(x=sub["local_ts"], y=sub["price"], name=f"{focus_asset} Spot Price", line=dict(color="#F8FAFC", width=2.2), hovertemplate="Price: $%{y:,.2f}<extra></extra>"), secondary_y=True)
 
+            if not sub.empty:
+                peak_row = sub.loc[sub["stress_bps"].idxmax()]
+                peak_time_str = peak_row["local_ts"].strftime("%I:%M %p")
+                fig.add_trace(
+                    go.Scatter(
+                        x=[peak_row["local_ts"]],
+                        y=[peak_row["stress_bps"] * 1.06],
+                        mode="text",
+                        text=[f"👑 {peak_row['stress_bps']:.2f} BPS ({peak_time_str})"],
+                        textposition="top center",
+                        textfont=dict(color="#FACC15", size=12),
+                        name="Peak Daily Spike",
+                        hoverinfo="skip"
+                    ),
+                    secondary_y=False
+                )
+
             fig.update_layout(
                 template="plotly_dark",
                 paper_bgcolor="#0D1117",
@@ -154,7 +171,8 @@ try:
                 ),
                 hovermode="x unified"
             )
-            fig.update_yaxes(title_text="Spread (BPS)", showgrid=False, rangemode="tozero", fixedrange=True, secondary_y=False)
+            max_bps = float(sub["stress_bps"].max()) if not sub.empty else 1.0
+            fig.update_yaxes(title_text="Spread (BPS)", showgrid=False, range=[0, max_bps * 1.22], fixedrange=True, secondary_y=False)
             fig.update_yaxes(title_text=f"{focus_asset} ($)", showgrid=True, gridcolor="#161C26", fixedrange=True, secondary_y=True)
             st.plotly_chart(
                 fig,

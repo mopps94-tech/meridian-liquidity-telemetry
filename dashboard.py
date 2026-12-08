@@ -208,8 +208,5 @@ except Exception as e:
 
 if auto_refresh:
 
-```bash
-git add . && git commit -m "V2: Permanent 1-minute OHLC+volatility bars, contagion wave detector, and multi-timeframe UI" && git push
-ssh root@159.65.32.154 "cd /opt/pyth_engine && git pull && systemctl restart meridian-collector meridian-api meridian-dashboard"
     time.sleep(5)
     st.rerun()

@@ -115,11 +115,13 @@ try:
 
         left_col, right_col = st.columns([1.9, 1])
         with left_col:
-            st.markdown(f'<div class="sec-hdr">{focus_asset} // 1-Min Bid-Ask Spread Uncertainty (BPS) vs. Spot Price</div>', unsafe_allow_html=True)
+            st.markdown(f'<div class="sec-hdr">{focus_asset} // 1-Min Bid-Ask Spread Uncertainty (BPS) vs. Spot Price (NYC Time)</div>', unsafe_allow_html=True)
+            sub = sub.copy()
+            sub["local_ts"] = pd.to_datetime(sub["timestamp"], utc=True).dt.tz_convert(LOCAL_TZ)
 
             fig = make_subplots(specs=[[{"secondary_y": True}]])
-            fig.add_trace(go.Bar(x=sub["timestamp"], y=sub["stress_bps"], name="1m Spread Uncertainty (BPS)", marker=dict(color="rgba(239, 68, 68, 0.82)", line=dict(width=0))), secondary_y=False)
-            fig.add_trace(go.Scatter(x=sub["timestamp"], y=sub["price"], name=f"{focus_asset} Spot Price", line=dict(color="#F8FAFC", width=2.2)), secondary_y=True)
+            fig.add_trace(go.Bar(x=sub["local_ts"], y=sub["stress_bps"], name="1m Spread Uncertainty (BPS)", marker=dict(color="rgba(239, 68, 68, 0.82)", line=dict(width=0)), hovertemplate="Spread: %{y:.2f} BPS<extra></extra>"), secondary_y=False)
+            fig.add_trace(go.Scatter(x=sub["local_ts"], y=sub["price"], name=f"{focus_asset} Spot Price", line=dict(color="#F8FAFC", width=2.2), hovertemplate="Price: $%{y:,.2f}<extra></extra>"), secondary_y=True)
 
             fig.update_layout(
                 template="plotly_dark",
@@ -133,6 +135,8 @@ try:
                 xaxis=dict(
                     showgrid=True,
                     gridcolor="#161C26",
+                    tickformat="%I:%M %p",
+                    hoverformat="%b %d, %I:%M %p EST",
                     rangeselector=dict(
                         bgcolor="#161C26",
                         activecolor="#38BDF8",

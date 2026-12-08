@@ -89,21 +89,31 @@ try:
             if selected_asset == "ALL ASSETS":
                 st.markdown(f'<div class="section-label">Composite Seismic Stress Index // Cross-Desk Telemetry (NYC Time) — {tf_choice}</div>', unsafe_allow_html=True)
                 piv = hist_df.pivot_table(index="timestamp", columns="asset", values="spike_ratio").sort_index().ffill().dropna()
-                cssi_raw = piv.mean(axis=1)
-                cssi_smooth = cssi_raw.rolling(3, min_periods=1).mean()
+                cssi_smooth = piv.mean(axis=1).rolling(3, min_periods=1).mean()
                 peak_desk = piv.idxmax(axis=1) + " (" + piv.max(axis=1).map("{:.2f}x".format) + ")"
 
-                fig = go.Figure()
-                fig.add_trace(go.Scatter(
+                fig_cssi = go.Figure()
+                fig_cssi.add_trace(go.Scatter(
                     x=piv.index, y=cssi_smooth, mode="lines", name="Composite Stress (CSSI)",
-                    line=dict(width=2.4, color="#38BDF8"),
+                    line=dict(width=2.2, color="#38BDF8"),
                     fill="tozeroy", fillcolor="rgba(56, 189, 248, 0.08)",
                     customdata=peak_desk,
                     hovertemplate="<b>CSSI:</b> %{y:.2f}x<br><b>Lead Desk:</b> %{customdata}<extra></extra>"
                 ))
-                fig.add_hline(y=1.75, line_dash="dot", line_color="#EF4444", annotation_text="1.75x CONTAGION THRESHOLD", annotation_font_color="#EF4444", annotation_font_size=10)
-                fig.update_layout(template="plotly_dark", paper_bgcolor="#11161F", plot_bgcolor="#11161F", height=390, margin=dict(l=15, r=15, t=20, b=15), showlegend=False, xaxis=dict(showgrid=True, gridcolor="#1E2633"), yaxis=dict(showgrid=True, gridcolor="#1E2633", title="Composite Multiple (x)"), hovermode="x unified")
-                st.plotly_chart(fig, use_container_width=True)
+                fig_cssi.add_hline(y=1.75, line_dash="dot", line_color="#EF4444", annotation_text="1.75x CONTAGION THRESHOLD", annotation_font_color="#EF4444", annotation_font_size=10)
+                fig_cssi.update_layout(template="plotly_dark", paper_bgcolor="#11161F", plot_bgcolor="#11161F", height=210, margin=dict(l=15, r=15, t=15, b=10), showlegend=False, xaxis=dict(showgrid=True, gridcolor="#1E2633"), yaxis=dict(showgrid=True, gridcolor="#1E2633", title="CSSI (x)"), hovermode="x unified")
+                st.plotly_chart(fig_cssi, use_container_width=True)
+
+                st.markdown(f'<div class="section-label">Anchor Desk Benchmark // BTC/USD Price Action vs. Spread Tremors (NYC Time)</div>', unsafe_allow_html=True)
+                btc_df = hist_df[hist_df["asset"] == "BTC/USD"].copy()
+                fig_btc = make_subplots(specs=[[{"secondary_y": True}]])
+                norm_btc = btc_df[btc_df["spike_ratio"] < 1.75]
+                spike_btc = btc_df[btc_df["spike_ratio"] >= 1.75]
+                fig_btc.add_trace(go.Bar(x=norm_btc["timestamp"], y=norm_btc["spike_ratio"], name="Normal (<1.75x)", marker_color="rgba(56,189,248,0.25)"), secondary_y=False)
+                fig_btc.add_trace(go.Bar(x=spike_btc["timestamp"], y=spike_btc["spike_ratio"], name="Tremor (>=1.75x)", marker_color="#EF4444"), secondary_y=False)
+                fig_btc.add_trace(go.Scatter(x=btc_df["timestamp"], y=btc_df["price"], mode="lines", name="BTC/USD Price", line=dict(width=2.2, color="#F8FAFC")), secondary_y=True)
+                fig_btc.update_layout(template="plotly_dark", paper_bgcolor="#11161F", plot_bgcolor="#11161F", height=260, margin=dict(l=15, r=15, t=15, b=15), legend=dict(orientation="h", y=1.12), xaxis=dict(showgrid=True, gridcolor="#1E2633"), yaxis=dict(showgrid=True, gridcolor="#1E2633", title="Spread (x)"), yaxis2=dict(showgrid=False, title="BTC/USD ($)"), hovermode="x unified")
+                st.plotly_chart(fig_btc, use_container_width=True)
             else:
                 st.markdown(f'<div class="section-label">{selected_asset} // Price Action vs. Spread Tremors (NYC Time)</div>', unsafe_allow_html=True)
                 sub_df = hist_df[hist_df["asset"] == selected_asset].copy()

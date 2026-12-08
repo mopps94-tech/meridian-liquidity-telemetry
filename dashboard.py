@@ -99,8 +99,10 @@ try:
                 st.markdown(f'<div class="section-label">{selected_asset} // Price Action vs. Spread Tremors (NYC Time)</div>', unsafe_allow_html=True)
                 sub_df = hist_df[hist_df["asset"] == selected_asset].copy()
                 fig = make_subplots(specs=[[{"secondary_y": True}]])
-                colors = ["#EF4444" if v >= 1.75 else "rgba(56,189,248,0.28)" for v in sub_df["spike_ratio"]]
-                fig.add_trace(go.Bar(x=sub_df["timestamp"], y=sub_df["spike_ratio"], name="Spread Multiple (x)", marker_color=colors), secondary_y=False)
+                norm_df = sub_df[sub_df["spike_ratio"] < 1.75]
+                spike_df = sub_df[sub_df["spike_ratio"] >= 1.75]
+                fig.add_trace(go.Bar(x=norm_df["timestamp"], y=norm_df["spike_ratio"], name="Normal (<1.75x)", marker_color="rgba(56,189,248,0.25)"), secondary_y=False)
+                fig.add_trace(go.Bar(x=spike_df["timestamp"], y=spike_df["spike_ratio"], name="Tremor (>=1.75x)", marker_color="#EF4444"), secondary_y=False)
                 fig.add_trace(go.Scatter(x=sub_df["timestamp"], y=sub_df["price"], mode="lines", name=f"{selected_asset} Price", line=dict(width=2.2, color="#F8FAFC")), secondary_y=True)
                 fig.add_hline(y=1.75, line_dash="dot", line_color="#EF4444", secondary_y=False)
                 fig.update_layout(template="plotly_dark", paper_bgcolor="#11161F", plot_bgcolor="#11161F", height=390, margin=dict(l=15, r=15, t=20, b=15), legend=dict(orientation="h", y=1.08), xaxis=dict(showgrid=True, gridcolor="#1E2633"), hovermode="x unified")

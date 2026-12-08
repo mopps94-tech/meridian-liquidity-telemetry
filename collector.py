@@ -29,6 +29,32 @@ TARGET_ASSETS = {
 }
 
 rolling_history = {name: [] for name in TARGET_ASSETS.values()}
+
+LAST_ALERT_TS = 0
+
+def send_telegram_contagion_alert(spiking_list):
+    global LAST_ALERT_TS
+    token = os.getenv("TELEGRAM_BOT_TOKEN", "")
+    chat_id = os.getenv("TELEGRAM_CHAT_ID", "")
+    if not token or not chat_id:
+        return
+    now_ts = time.time()
+    if now_ts - LAST_ALERT_TS < 180:
+        return
+    LAST_ALERT_TS = now_ts
+    lines = "\n".join([f"• {item}" for item in spiking_list])
+    msg = (
+        f"⚡ MERIDIAN // CROSS-ASSET LIQUIDITY TREMOR\n"
+        f"Desks Pulling Liquidity: {len(spiking_list)} / 5\n\n"
+        f"{lines}\n\n"
+        f"Telemetry Desk: http://159.65.32.154:8501"
+    )
+    tg_url = "https://" + "api.telegram.org/bot" + token + "/sendMessage"
+    try:
+        requests.post(tg_url, json={"chat_id": chat_id, "text": msg}, timeout=4)
+    except Exception as e:
+        print(f"[Telegram Alert Error] {e}")
+
 running = True
 
 def handle_exit(signum, frame):
@@ -163,6 +189,7 @@ def collect_once(id_to_name):
     feeds = data.get("parsed", {}).get("priceFeeds", [])
     now_iso = datetime.now(timezone.utc).isoformat()
     rows = []
+    spiking_now = []
 
     for f in feeds:
         fid = int(f["priceFeedId"])
@@ -187,6 +214,8 @@ def collect_once(id_to_name):
         spike_ratio = stress_bps / avg_stress if avg_stress > 0 else 1.0
         is_spike = 1 if (len(rolling_history[name]) >= 10 and spike_ratio > 1.75) else 0
 
+        if is_spike:
+            spiking_now.append(f"{name}: {spike_ratio:.2f}x ({stress_bps:.2f} bps)")
         rows.append((now_iso, name, price, spread, round(stress_bps, 4), round(spike_ratio, 4), is_spike))
 
     if rows:
@@ -195,6 +224,8 @@ def collect_once(id_to_name):
                 INSERT INTO liquidity_ticks (timestamp, asset, price, conf, stress_bps, spike_ratio, is_spike)
                 VALUES (?, ?, ?, ?, ?, ?, ?)
             """, rows)
+    if len(spiking_now) >= 3:
+        send_telegram_contagion_alert(spiking_now)
     return len(rows)
 
 if __name__ == "__main__":

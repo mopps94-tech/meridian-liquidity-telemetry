@@ -121,10 +121,45 @@ try:
             fig.add_trace(go.Bar(x=sub["timestamp"], y=sub["stress_bps"], name="1m Spread Uncertainty (BPS)", marker=dict(color="rgba(239, 68, 68, 0.82)", line=dict(width=0))), secondary_y=False)
             fig.add_trace(go.Scatter(x=sub["timestamp"], y=sub["price"], name=f"{focus_asset} Spot Price", line=dict(color="#F8FAFC", width=2.2)), secondary_y=True)
 
-            fig.update_layout(template="plotly_dark", paper_bgcolor="#0D1117", plot_bgcolor="#0D1117", height=430, bargap=0.15, margin=dict(l=12, r=12, t=28, b=12), legend=dict(orientation="h", y=1.08, x=0, font=dict(size=11)), xaxis=dict(showgrid=True, gridcolor="#161C26"), hovermode="x unified")
-            fig.update_yaxes(title_text="Spread (BPS)", showgrid=False, rangemode="tozero", secondary_y=False)
-            fig.update_yaxes(title_text=f"{focus_asset} ($)", showgrid=True, gridcolor="#161C26", secondary_y=True)
-            st.plotly_chart(fig, use_container_width=True)
+            fig.update_layout(
+                template="plotly_dark",
+                paper_bgcolor="#0D1117",
+                plot_bgcolor="#0D1117",
+                height=440,
+                bargap=0.15,
+                dragmode="pan",
+                margin=dict(l=12, r=12, t=42, b=12),
+                legend=dict(orientation="h", y=1.14, x=0, font=dict(size=11)),
+                xaxis=dict(
+                    showgrid=True,
+                    gridcolor="#161C26",
+                    rangeselector=dict(
+                        bgcolor="#161C26",
+                        activecolor="#38BDF8",
+                        font=dict(color="#F8FAFC", size=11),
+                        x=0,
+                        y=1.02,
+                        buttons=[
+                            dict(count=15, label="15m", step="minute", stepmode="backward"),
+                            dict(count=1, label="1H", step="hour", stepmode="backward"),
+                            dict(count=4, label="4H", step="hour", stepmode="backward"),
+                            dict(step="all", label="ALL")
+                        ]
+                    )
+                ),
+                hovermode="x unified"
+            )
+            fig.update_yaxes(title_text="Spread (BPS)", showgrid=False, rangemode="tozero", fixedrange=True, secondary_y=False)
+            fig.update_yaxes(title_text=f"{focus_asset} ($)", showgrid=True, gridcolor="#161C26", fixedrange=True, secondary_y=True)
+            st.plotly_chart(
+                fig,
+                use_container_width=True,
+                config={
+                    "scrollZoom": True,
+                    "displaylogo": False,
+                    "modeBarButtonsToRemove": ["zoom2d", "select2d", "lasso2d", "autoScale2d"]
+                }
+            )
 
         with right_col:
             st.markdown('<div class="sec-hdr">High-Conviction Cross-Desk Contagion Waves (NYC Time)</div>', unsafe_allow_html=True)

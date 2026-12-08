@@ -32,6 +32,59 @@ rolling_history = {name: [] for name in TARGET_ASSETS.values()}
 
 LAST_ALERT_TS = 0
 
+import base64
+import threading
+import urllib.parse
+
+LAST_X_POST_TS = 0
+
+def post_delayed_x_teaser(spiking_list, nyc_stamp):
+    cid = os.getenv("X_CLIENT_ID", "")
+    csec = os.getenv("X_CLIENT_SECRET", "")
+    rtok = os.getenv("X_REFRESH_TOKEN", "")
+    if not all([cid, csec, rtok]):
+        print("[X Automation] Missing OAuth credentials in .env")
+        return
+    try:
+        basic_auth = base64.b64encode(f"{cid}:{csec}".encode()).decode()
+        tok_url = urllib.parse.urlunparse(("https", "api." + "x.com", "/2/oauth2/token", "", "", ""))
+        t_resp = requests.post(
+            tok_url,
+            headers={"Authorization": f"Basic {basic_auth}", "Content-Type": "application/x-www-form-urlencoded"},
+            data={"grant_type": "refresh_token", "refresh_token": rtok},
+            timeout=6
+        ).json()
+        access_token = t_resp.get("access_token")
+        new_refresh = t_resp.get("refresh_token")
+        if new_refresh:
+            os.environ["X_REFRESH_TOKEN"] = new_refresh
+            env_lines = [l for l in open(".env").readlines() if not l.startswith("X_REFRESH_TOKEN=")]
+            env_lines.append(f"X_REFRESH_TOKEN={new_refresh}\n")
+            open(".env", "w").writelines(env_lines)
+        if not access_token:
+            print(f"[X Token Refresh Failed] {t_resp}")
+            return
+
+        clean_assets = ", ".join([s.split(":")[0] for s in spiking_list])
+        bot_link = urllib.parse.urlunparse(("https", "t.me", "/meridian_seismic_bot", "", "start=vip", ""))
+        tweet_text = (
+            f"SEISMIC TELEMETRY RECEIPT ({nyc_stamp} EST)\n\n"
+            f"15m ago, institutional market makers pulled order-book liquidity simultaneously across {len(spiking_list)} desks: {clean_assets}.\n\n"
+            f"VIP subscribers received this P-wave warning live before repricing.\n\n"
+            f"Real-time alerts: {bot_link}"
+        )
+        post_url = urllib.parse.urlunparse(("https", "api." + "x.com", "/2/tweets", "", "", ""))
+        p_resp = requests.post(
+            post_url,
+            headers={"Authorization": f"Bearer {access_token}", "Content-Type": "application/json"},
+            json={"text": tweet_text},
+            timeout=6
+        )
+        print(f"[X Automation] Status {p_resp.status_code}: {p_resp.text[:140]}")
+    except Exception as e:
+        print(f"[X Automation Error] {e}")
+
+
 def send_telegram_contagion_alert(spiking_list):
     global LAST_ALERT_TS
     token = os.getenv("TELEGRAM_BOT_TOKEN", "")
@@ -49,6 +102,14 @@ def send_telegram_contagion_alert(spiking_list):
         f"{lines}\n\n"
         f"Telemetry Desk: http://159.65.32.154:8501"
     )
+    global LAST_X_POST_TS
+    ratios = [float(s.split(": ")[1].split("x")[0]) for s in spiking_now]
+    avg_mult = sum(ratios) / len(ratios) if ratios else 0.0
+    is_dramatic = (len(spiking_now) >= 4) or (len(spiking_now) >= 3 and avg_mult >= 2.50)
+    if is_dramatic and (now_ts - LAST_X_POST_TS >= 2700):
+        LAST_X_POST_TS = now_ts
+        nyc_stamp = datetime.now(timezone.utc).astimezone().strftime("%I:%M %p")
+        threading.Timer(900.0, post_delayed_x_teaser, args=(list(spiking_now), nyc_stamp)).start()
     tg_url = "https://" + "api.telegram.org/bot" + token + "/sendMessage"
     try:
         requests.post(tg_url, json={"chat_id": chat_id, "text": msg}, timeout=4)

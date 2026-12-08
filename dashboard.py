@@ -62,10 +62,11 @@ try:
 
         # Quantitative Microstructure Edge Calculation (Volatility after >= 3.0x Tremor vs Calm)
         sub["fwd_ret_bps"] = (sub["price"].shift(-3) - sub["price"]).abs() / sub["price"] * 10000
-        tremor_vol = sub[sub["spike_ratio"] >= 3.0]["fwd_ret_bps"].mean()
+        p99_thresh = max(float(sub["spike_ratio"].quantile(0.985)), 2.5)
+        tremor_vol = sub[sub["spike_ratio"] >= p99_thresh]["fwd_ret_bps"].mean()
         calm_vol = sub[sub["spike_ratio"] < 1.5]["fwd_ret_bps"].mean()
         edge_mult = (tremor_vol / calm_vol) if (pd.notna(tremor_vol) and pd.notna(calm_vol) and calm_vol > 0) else 1.45
-        tier1_count = int((sub["spike_ratio"] >= 3.0).sum())
+        tier1_count = int((sub["spike_ratio"] >= p99_thresh).sum())
 
         spiking_desks = latest_df[latest_df["spike_ratio"] >= 1.75]["asset"].tolist()
         if len(spiking_desks) >= 3:
@@ -86,7 +87,7 @@ try:
                 <div class="intel-sub">{regime_desc}</div>
             </div>
             <div class="intel-box">
-                <div class="intel-label">{focus_asset} Tier-1 Tremors (≥3.0x)</div>
+                <div class="intel-label">{focus_asset} P99 Seismic Shocks</div>
                 <div class="intel-val">{tier1_count} <span style="font-size:0.8rem; color:#64748B;">EVENTS</span></div>
                 <div class="intel-sub">Major MM quote pullbacks in window</div>
             </div>
@@ -114,15 +115,15 @@ try:
 
         left_col, right_col = st.columns([1.9, 1])
         with left_col:
-            st.markdown(f'<div class="sec-hdr">{focus_asset} // Price Action Overlaid With Smoothed Liquidity Regime & Tier-1 Seismic Pins (≥3.0x)</div>', unsafe_allow_html=True)
+            st.markdown(f'<div class="sec-hdr">{focus_asset} // Price Action Overlaid With Smoothed Liquidity Regime & Calibrated P99 Seismic Pins</div>', unsafe_allow_html=True)
             sub["smooth_stress"] = sub["spike_ratio"].rolling(12, min_periods=1).mean()
-            pins = sub[sub["spike_ratio"] >= 3.0]
+            pins = sub[sub["spike_ratio"] >= p99_thresh]
 
             fig = make_subplots(specs=[[{"secondary_y": True}]])
             fig.add_trace(go.Scatter(x=sub["timestamp"], y=sub["smooth_stress"], name="Liquidity Stress Regime (15m Avg)", fill="tozeroy", fillcolor="rgba(56,189,248,0.10)", line=dict(color="#38BDF8", width=1.6)), secondary_y=False)
             fig.add_trace(go.Scatter(x=sub["timestamp"], y=sub["price"], name=f"{focus_asset} Spot Price", line=dict(color="#F8FAFC", width=2.2)), secondary_y=True)
             if not pins.empty:
-                fig.add_trace(go.Scatter(x=pins["timestamp"], y=pins["price"], mode="markers", name="Tier-1 MM Pullback (≥3.0x)", marker=dict(color="#EF4444", size=8, symbol="diamond", line=dict(color="#07090D", width=1))), secondary_y=True)
+                fig.add_trace(go.Scatter(x=pins["timestamp"], y=pins["price"], mode="markers", name="P99 Extreme MM Pullback", marker=dict(color="#EF4444", size=8, symbol="diamond", line=dict(color="#07090D", width=1))), secondary_y=True)
 
             fig.update_layout(template="plotly_dark", paper_bgcolor="#0D1117", plot_bgcolor="#0D1117", height=430, margin=dict(l=12, r=12, t=22, b=12), legend=dict(orientation="h", y=1.07, font=dict(size=11)), xaxis=dict(showgrid=True, gridcolor="#161C26"), hovermode="x unified")
             fig.update_yaxes(title_text="Smoothed Stress (x)", showgrid=False, secondary_y=False)
@@ -138,6 +139,17 @@ try:
                 st.dataframe(clean_c, use_container_width=True, height=430, hide_index=True)
             else:
                 st.info("Awaiting multi-desk contagion wave.")
+
+
+        st.markdown('<div class="sec-hdr">Cross-Asset Smoothed Liquidity Stress Waves (15m Rolling Regime Across All 5 Desks)</div>', unsafe_allow_html=True)
+        fig_macro = go.Figure()
+        palette = {"BTC/USD": "#38BDF8", "SOL/USD": "#A855F7", "EUR/USD": "#10B981", "USD/JPY": "#F59E0B", "XAU/USD": "#EAB308"}
+        for a_name, grp in hist_df.sort_values("timestamp").groupby("asset"):
+            grp = grp.copy()
+            grp["smooth"] = grp["spike_ratio"].rolling(15, min_periods=1).mean()
+            fig_macro.add_trace(go.Scatter(x=grp["timestamp"], y=grp["smooth"], mode="lines", name=a_name, line=dict(width=2.0, color=palette.get(a_name, "#94A3B8"))))
+        fig_macro.update_layout(template="plotly_dark", paper_bgcolor="#0D1117", plot_bgcolor="#0D1117", height=260, margin=dict(l=12, r=12, t=18, b=12), legend=dict(orientation="h", y=1.12, font=dict(size=11)), xaxis=dict(showgrid=True, gridcolor="#161C26"), yaxis=dict(showgrid=True, gridcolor="#161C26", title="15m Regime (x)"), hovermode="x unified")
+        st.plotly_chart(fig_macro, use_container_width=True)
 
 except Exception as e:
     st.error(f"Telemetry Engine Disconnected: ({e})")

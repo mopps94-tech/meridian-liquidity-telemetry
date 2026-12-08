@@ -9,7 +9,7 @@ API_KEY = "dev-key-123"
 HEADERS = {"X-API-Key": API_KEY}
 
 st.set_page_config(
-    page_title="MERIDIAN // Cross-Asset Liquidity & Order-Book Telemetry",
+    page_title="MERIDIAN // Institutional Order-Book Seismic Telemetry",
     layout="wide",
     initial_sidebar_state="collapsed",
 )
@@ -27,10 +27,10 @@ st.markdown("""
     .block-container { padding-top: 1.5rem; padding-bottom: 2rem; max-width: 1440px; }
     .top-bar {
         display: flex; justify-content: space-between; align-items: center;
-        border-bottom: 1px solid #1E2530; padding-bottom: 1rem; margin-bottom: 1.5rem;
+        border-bottom: 1px solid #1E2530; padding-bottom: 1rem; margin-bottom: 1.25rem;
     }
     .brand-title { font-size: 1.35rem; font-weight: 700; letter-spacing: 0.08em; color: #F8FAFC; margin: 0; }
-    .brand-sub { font-size: 0.8rem; color: #64748B; letter-spacing: 0.03em; margin-top: 0.2rem; }
+    .brand-sub { font-size: 0.78rem; color: #64748B; letter-spacing: 0.04em; margin-top: 0.2rem; }
     .live-pill {
         font-family: 'JetBrains Mono', monospace; font-size: 0.75rem; color: #10B981;
         background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.3);
@@ -58,7 +58,7 @@ st.markdown("""
     .status-spike { color: #EF4444; font-weight: 600; }
     .section-label {
         font-size: 0.75rem; font-weight: 600; text-transform: uppercase;
-        letter-spacing: 0.09em; color: #64748B; margin: 1.25rem 0 0.75rem 0;
+        letter-spacing: 0.09em; color: #64748B; margin: 1rem 0 0.6rem 0;
     }
 </style>
 """, unsafe_allow_html=True)
@@ -66,26 +66,35 @@ st.markdown("""
 st.markdown("""
 <div class="top-bar">
     <div>
-        <div class="brand-title">MERIDIAN <span style="color:#38BDF8; font-weight:500;">// LIQUIDITY TELEMETRY</span></div>
-        <div class="brand-sub">INSTITUTIONAL ORDER-BOOK SPREAD & CROSS-ASSET CONTAGION ENGINE</div>
+        <div class="brand-title">MERIDIAN <span style="color:#38BDF8; font-weight:500;">// SEISMIC TELEMETRY</span></div>
+        <div class="brand-sub">DETECTING INSTITUTIONAL LIQUIDITY TREMORS BEFORE MARKET REPRICING</div>
     </div>
     <div class="live-pill">STREAM: ACTIVE (1000MS)</div>
 </div>
 """, unsafe_allow_html=True)
 
-with st.sidebar:
-    st.markdown("### Terminal Controls")
-    auto_refresh = st.checkbox("Auto-Refresh Stream (5s)", value=True)
-    selected_asset = st.selectbox("Primary Telemetry Focus", ["ALL ASSETS", "BTC/USD", "SOL/USD", "EUR/USD", "USD/JPY", "XAU/USD"])
+TIMEFRAMES = {"15M (RAW)": 15, "1H (1M BARS)": 60, "6H (1M BARS)": 360, "24H (OVERNIGHT)": 1440, "7D (ARCHIVE)": 10080}
+
+ctrl_col1, ctrl_col2, ctrl_col3 = st.columns([1.2, 1.2, 1])
+with ctrl_col1:
+    tf_choice = st.selectbox("Telemetry Horizon", list(TIMEFRAMES.keys()), index=3)
+with ctrl_col2:
+    selected_asset = st.selectbox("Desk Filter", ["ALL ASSETS", "BTC/USD", "SOL/USD", "EUR/USD", "USD/JPY", "XAU/USD"])
+with ctrl_col3:
+    auto_refresh = st.checkbox("Live Stream Auto-Refresh (5s)", value=True)
 
 try:
+    health_resp = requests.get(f"{API_BASE}/health", timeout=3).json()
     latest_resp = requests.get(f"{API_BASE}/v1/latest", headers=HEADERS, timeout=3).json()
-    hist_resp = requests.get(f"{API_BASE}/v1/history?limit=500", headers=HEADERS, timeout=3).json()
-    spikes_resp = requests.get(f"{API_BASE}/v1/spikes?limit=20", headers=HEADERS, timeout=3).json()
+    contagion_resp = requests.get(f"{API_BASE}/v1/contagion?limit=20", headers=HEADERS, timeout=3).json()
+    hist_resp = requests.get(f"{API_BASE}/v1/history?minutes={TIMEFRAMES[tf_choice]}", headers=HEADERS, timeout=5).json()
 
     latest_df = pd.DataFrame(latest_resp.get("data", []))
+    contagion_df = pd.DataFrame(contagion_resp.get("contagion_events", []))
     hist_df = pd.DataFrame(hist_resp.get("ticks", []))
-    spikes_df = pd.DataFrame(spikes_resp.get("alerts", []))
+
+    total_ticks = health_resp.get("total_ticks_stored", 0)
+    total_bars = health_resp.get("permanent_minute_bars", 0)
 
     if not latest_df.empty:
         avg_ratio = latest_df["spike_ratio"].mean()
@@ -100,8 +109,8 @@ try:
                 <div style="font-family:'JetBrains Mono',monospace; font-size:1.3rem; font-weight:600; color:#F8FAFC;">{stress_index} / 100 <span style="font-size:0.85rem; color:{regime_color}; margin-left:0.5rem;">[{regime}]</span></div>
             </div>
             <div style="text-align:right; font-family:'JetBrains Mono',monospace; font-size:0.78rem; color:#94A3B8;">
-                ACTIVE FEEDS: {len(latest_df)}<br>
-                THRESHOLD: 1.75x BASELINE
+                RAW TICKS: {total_ticks:,} | 1M BARS: {total_bars:,}<br>
+                SEISMIC THRESHOLD: 1.75x BASELINE
             </div>
         </div>
         """, unsafe_allow_html=True)
@@ -114,7 +123,7 @@ try:
             price_fmt = f"${row['price']:,.4f}" if row["price"] < 10 else f"${row['price']:,.2f}"
 
             if is_spike:
-                status_html = f'<span class="status-spike">SPIKE {row["spike_ratio"]:.2f}x</span>'
+                status_html = f'<span class="status-spike">TREMOR {row["spike_ratio"]:.2f}x</span>'
             elif row["spike_ratio"] > 1.25:
                 status_html = f'<span class="status-elevated">ELEVATED {row["spike_ratio"]:.2f}x</span>'
             else:
@@ -138,7 +147,7 @@ try:
     left_col, right_col = st.columns([1.85, 1])
 
     with left_col:
-        st.markdown('<div class="section-label">Relative Spread Compression / Expansion (Spike Multiplier)</div>', unsafe_allow_html=True)
+        st.markdown(f'<div class="section-label">Order-Book Spread Dispersion — {tf_choice}</div>', unsafe_allow_html=True)
         if not hist_df.empty:
             hist_df["timestamp"] = pd.to_datetime(hist_df["timestamp"])
             if selected_asset != "ALL ASSETS":
@@ -166,7 +175,7 @@ try:
                 y=1.75,
                 line_dash="dot",
                 line_color="#EF4444",
-                annotation_text="1.75x ALERT THRESHOLD",
+                annotation_text="1.75x SEISMIC THRESHOLD",
                 annotation_font_color="#EF4444",
                 annotation_font_size=10,
             )
@@ -175,7 +184,7 @@ try:
                 template="plotly_dark",
                 paper_bgcolor="#11161F",
                 plot_bgcolor="#11161F",
-                height=380,
+                height=390,
                 margin=dict(l=15, r=15, t=20, b=15),
                 legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0, font=dict(size=11)),
                 xaxis=dict(showgrid=True, gridcolor="#1E2633", title=""),
@@ -185,18 +194,22 @@ try:
             st.plotly_chart(fig, use_container_width=True)
 
     with right_col:
-        st.markdown('<div class="section-label">Anomaly & Dislocation Log (>1.75x)</div>', unsafe_allow_html=True)
-        if not spikes_df.empty:
-            clean_spikes = spikes_df[["timestamp", "asset", "stress_bps", "spike_ratio"]].copy()
-            clean_spikes["timestamp"] = pd.to_datetime(clean_spikes["timestamp"]).dt.strftime("%H:%M:%S UTC")
-            clean_spikes.columns = ["TIME", "ASSET", "BPS", "MULT"]
-            st.dataframe(clean_spikes, use_container_width=True, height=380, hide_index=True)
+        st.markdown('<div class="section-label">Synchronized Cross-Asset Contagion Waves (2+ Desks)</div>', unsafe_allow_html=True)
+        if not contagion_df.empty:
+            clean_c = contagion_df[["minute_ts", "assets_spiking", "breakdown", "max_vol_bps"]].copy()
+            clean_c["minute_ts"] = pd.to_datetime(clean_c["minute_ts"]).dt.strftime("%H:%M UTC")
+            clean_c.columns = ["TIME", "DESKS", "CONTAGION BREAKDOWN", "VOL (BPS)"]
+            st.dataframe(clean_c, use_container_width=True, height=390, hide_index=True)
         else:
-            st.markdown('<div style="background:#11161F; border:1px solid #1E2633; border-radius:6px; padding:2rem; text-align:center; color:#64748B; font-size:0.8rem;">NO ORDER-BOOK DISLOCATIONS RECORDED IN CURRENT WINDOW</div>', unsafe_allow_html=True)
+            st.markdown('<div style="background:#11161F; border:1px solid #1E2633; border-radius:6px; padding:2rem; text-align:center; color:#64748B; font-size:0.8rem;">NO MULTI-ASSET CONTAGION WAVES RECORDED YET</div>', unsafe_allow_html=True)
 
 except Exception as e:
     st.error(f"Telemetry Engine Disconnected: Ensure FastAPI is active on port 8000. ({e})")
 
 if auto_refresh:
+
+```bash
+git add . && git commit -m "V2: Permanent 1-minute OHLC+volatility bars, contagion wave detector, and multi-timeframe UI" && git push
+ssh root@159.65.32.154 "cd /opt/pyth_engine && git pull && systemctl restart meridian-collector meridian-api meridian-dashboard"
     time.sleep(5)
     st.rerun()

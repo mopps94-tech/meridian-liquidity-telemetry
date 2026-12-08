@@ -20,7 +20,6 @@ DB_PATH = "pyth_stress.db"
 POLL_INTERVAL_SECONDS = 5
 RETENTION_DAYS = 7
 
-# Authorized Cross-Asset Universe (Crypto, FX, Metals)
 TARGET_ASSETS = {
     "Crypto.BTC/USD": "BTC/USD",
     "Crypto.SOL/USD": "SOL/USD",
@@ -60,8 +59,69 @@ def init_db():
                 is_spike INTEGER NOT NULL
             )
         """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS minute_bars (
+                minute_ts TEXT NOT NULL,
+                asset TEXT NOT NULL,
+                open_price REAL NOT NULL,
+                high_price REAL NOT NULL,
+                low_price REAL NOT NULL,
+                close_price REAL NOT NULL,
+                avg_stress_bps REAL NOT NULL,
+                max_stress_bps REAL NOT NULL,
+                avg_spike_ratio REAL NOT NULL,
+                max_spike_ratio REAL NOT NULL,
+                spike_ticks INTEGER NOT NULL,
+                volatility_bps REAL NOT NULL,
+                PRIMARY KEY (minute_ts, asset)
+            )
+        """)
         conn.execute("CREATE INDEX IF NOT EXISTS idx_asset_ts ON liquidity_ticks (asset, timestamp DESC)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_spikes ON liquidity_ticks (is_spike, timestamp DESC)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_bars_ts ON minute_bars (minute_ts DESC)")
+
+def aggregate_minute_bars(full_backfill=False):
+    with get_db() as conn:
+        base_sql = """
+            SELECT
+                strftime('%Y-%m-%dT%H:%M:00Z', timestamp) AS minute_ts,
+                asset,
+                FIRST_VALUE(price) OVER (PARTITION BY strftime('%Y-%m-%dT%H:%M', timestamp), asset ORDER BY id ASC) AS open_p,
+                MAX(price) OVER (PARTITION BY strftime('%Y-%m-%dT%H:%M', timestamp), asset) AS high_p,
+                MIN(price) OVER (PARTITION BY strftime('%Y-%m-%dT%H:%M', timestamp), asset) AS low_p,
+                LAST_VALUE(price) OVER (PARTITION BY strftime('%Y-%m-%dT%H:%M', timestamp), asset ORDER BY id ASC RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS close_p,
+                AVG(stress_bps) OVER (PARTITION BY strftime('%Y-%m-%dT%H:%M', timestamp), asset) AS avg_bps,
+                MAX(stress_bps) OVER (PARTITION BY strftime('%Y-%m-%dT%H:%M', timestamp), asset) AS max_bps,
+                AVG(spike_ratio) OVER (PARTITION BY strftime('%Y-%m-%dT%H:%M', timestamp), asset) AS avg_ratio,
+                MAX(spike_ratio) OVER (PARTITION BY strftime('%Y-%m-%dT%H:%M', timestamp), asset) AS max_ratio,
+                SUM(is_spike) OVER (PARTITION BY strftime('%Y-%m-%dT%H:%M', timestamp), asset) AS spike_cnt
+            FROM liquidity_ticks
+        """
+        if full_backfill:
+            rows = conn.execute(base_sql).fetchall()
+        else:
+            lookback = (datetime.now(timezone.utc) - timedelta(minutes=15)).isoformat()
+            rows = conn.execute(base_sql + " WHERE timestamp >= ?", (lookback,)).fetchall()
+
+        bars = {}
+        for r in rows:
+            key = (r[0], r[1])
+            vol_bps = ((r[3] - r[4]) / r[2]) * 10000 if r[2] > 0 else 0.0
+            bars[key] = (
+                r[0], r[1], r[2], r[3], r[4], r[5],
+                round(r[6], 4), round(r[7], 4), round(r[8], 4), round(r[9], 4),
+                int(r[10]), round(vol_bps, 4)
+            )
+
+        if bars:
+            conn.executemany("""
+                INSERT OR REPLACE INTO minute_bars (
+                    minute_ts, asset, open_price, high_price, low_price, close_price,
+                    avg_stress_bps, max_stress_bps, avg_spike_ratio, max_spike_ratio,
+                    spike_ticks, volatility_bps
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, list(bars.values()))
+        return len(bars)
 
 def prune_old_data():
     cutoff = (datetime.now(timezone.utc) - timedelta(days=RETENTION_DAYS)).isoformat()
@@ -81,8 +141,6 @@ def resolve_feed_ids():
         fid = entry.get("price_feed_id") or entry.get("id") or entry.get("pyth_lazer_id")
         if sym in TARGET_ASSETS and fid is not None:
             id_to_name[int(fid)] = TARGET_ASSETS[sym]
-
-    print(f"Resolved {len(id_to_name)}/{len(TARGET_ASSETS)} Pyth Pro feeds: {list(id_to_name.values())}")
     return id_to_name
 
 def collect_once(id_to_name):
@@ -105,7 +163,6 @@ def collect_once(id_to_name):
     feeds = data.get("parsed", {}).get("priceFeeds", [])
     now_iso = datetime.now(timezone.utc).isoformat()
     rows = []
-    spiking_assets = []
 
     for f in feeds:
         fid = int(f["priceFeedId"])
@@ -130,9 +187,6 @@ def collect_once(id_to_name):
         spike_ratio = stress_bps / avg_stress if avg_stress > 0 else 1.0
         is_spike = 1 if (len(rolling_history[name]) >= 10 and spike_ratio > 1.75) else 0
 
-        if is_spike:
-            spiking_assets.append(f"{name} ({spike_ratio:.2f}x)")
-
         rows.append((now_iso, name, price, spread, round(stress_bps, 4), round(spike_ratio, 4), is_spike))
 
     if rows:
@@ -141,28 +195,23 @@ def collect_once(id_to_name):
                 INSERT INTO liquidity_ticks (timestamp, asset, price, conf, stress_bps, spike_ratio, is_spike)
                 VALUES (?, ?, ?, ?, ?, ?, ?)
             """, rows)
-
-    if len(spiking_assets) >= 2:
-        print(f"🚨 [CROSS-ASSET CONTAGION ALERT] {datetime.now().strftime('%H:%M:%S')} -> {', '.join(spiking_assets)}")
-
     return len(rows)
 
 if __name__ == "__main__":
     init_db()
+    backfilled = aggregate_minute_bars(full_backfill=True)
+    print(f"Backfilled {backfilled} permanent 1-minute institutional bars.")
     id_to_name = resolve_feed_ids()
     if not id_to_name:
-        print("Could not resolve feed IDs. Check your PYTH_API_KEY in .env.")
         sys.exit(1)
 
-    print(f"Collector running (polling every {POLL_INTERVAL_SECONDS}s). Press Ctrl+C to stop.")
     tick_count = 0
-
     while running:
         try:
             saved = collect_once(id_to_name)
             tick_count += 1
-            if tick_count == 1 or tick_count % 12 == 0:
-                print(f"[{datetime.now().strftime('%H:%M:%S')}] Healthy — stored {saved} feeds.")
+            if tick_count % 12 == 0:
+                aggregate_minute_bars(full_backfill=False)
             if tick_count % 720 == 0:
                 prune_old_data()
         except Exception as e:
@@ -172,6 +221,4 @@ if __name__ == "__main__":
             if not running:
                 break
             time.sleep(0.5)
-
-    print("Collector stopped safely.")
     sys.exit(0)

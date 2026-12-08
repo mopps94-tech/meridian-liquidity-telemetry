@@ -140,9 +140,10 @@ try:
                         x=0,
                         y=1.02,
                         buttons=[
+                            dict(count=5, label="5m", step="minute", stepmode="backward"),
+                            dict(count=10, label="10m", step="minute", stepmode="backward"),
                             dict(count=15, label="15m", step="minute", stepmode="backward"),
                             dict(count=1, label="1H", step="hour", stepmode="backward"),
-                            dict(count=4, label="4H", step="hour", stepmode="backward"),
                             dict(step="all", label="ALL")
                         ]
                     )

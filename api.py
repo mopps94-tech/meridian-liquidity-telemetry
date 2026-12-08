@@ -95,3 +95,83 @@ def history(minutes: int = Query(1440, ge=5, le=43200), x_api_key: Optional[str]
                 (cutoff,)
             ).fetchall()
     return {"minutes": minutes, "ticks": [dict(r) for r in rows]}
+
+
+import hmac
+import hashlib
+import json
+import os
+import threading
+import time
+import urllib.parse
+import requests
+from fastapi import Request
+
+if os.path.exists(".env"):
+    with open(".env") as f:
+        for line in f:
+            if "=" in line and not line.startswith("#"):
+                k, v = line.strip().split("=", 1)
+                os.environ[k] = v
+
+@app.post("/v1/stripe/webhook")
+async def stripe_webhook(request: Request):
+    payload = await request.body()
+    sig_header = request.headers.get("stripe-signature", "")
+    secret = os.getenv("STRIPE_WEBHOOK_SECRET", "")
+    if secret and sig_header:
+        parts = dict(item.split("=", 1) for item in sig_header.split(",") if "=" in item)
+        ts, v1 = parts.get("t", ""), parts.get("v1", "")
+        signed = f"{ts}.{payload.decode('utf-8')}"
+        expected = hmac.new(secret.encode("utf-8"), signed.encode("utf-8"), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(expected, v1):
+            raise HTTPException(status_code=400, detail="Invalid Stripe signature")
+
+    event = json.loads(payload)
+    if event.get("type") == "checkout.session.completed":
+        session = event["data"]["object"]
+        tg_user_id = session.get("client_reference_id")
+        tg_token = os.getenv("TELEGRAM_BOT_TOKEN", "")
+        channel_id = os.getenv("TELEGRAM_CHAT_ID", "")
+        if tg_user_id and tg_token and channel_id:
+            base = urllib.parse.urlunparse(("https", "api.telegram.org", f"/bot{tg_token}", "", "", ""))
+            link_resp = requests.post(f"{base}/createChatInviteLink", json={"chat_id": channel_id, "member_limit": 1}, timeout=5).json()
+            invite_url = link_resp.get("result", {}).get("invite_link", "")
+            dash_url = urllib.parse.urlunparse(("https", "159-65-32-154.sslip.io", "", "", "", ""))
+            if invite_url:
+                msg = (
+                    f"Payment confirmed. Welcome to MERIDIAN Institutional Contagion Desk.\n\n"
+                    f"Your single-use private channel invite link:\n{invite_url}\n\n"
+                    f"Live Telemetry Dashboard: {dash_url}"
+                )
+                requests.post(f"{base}/sendMessage", json={"chat_id": tg_user_id, "text": msg}, timeout=5)
+    return {"received": True}
+
+def telegram_onboarding_loop():
+    offset = 0
+    while True:
+        tg_token = os.getenv("TELEGRAM_BOT_TOKEN", "")
+        pay_link = os.getenv("STRIPE_PAYMENT_LINK", "")
+        if tg_token and pay_link:
+            base = urllib.parse.urlunparse(("https", "api.telegram.org", f"/bot{tg_token}", "", "", ""))
+            try:
+                res = requests.get(f"{base}/getUpdates", params={"offset": offset, "timeout": 20}, timeout=25).json()
+                for upd in res.get("result", []):
+                    offset = upd["update_id"] + 1
+                    msg = upd.get("message", {})
+                    text = msg.get("text", "")
+                    user_id = msg.get("from", {}).get("id")
+                    if text.startswith("/start") and user_id:
+                        checkout_url = f"{pay_link}?client_reference_id={user_id}"
+                        welcome = (
+                            f"MERIDIAN // INSTITUTIONAL LIQUIDITY TELEMETRY\n\n"
+                            f"Receive real-time lock-screen alerts whenever institutional market makers pull liquidity across BTC, SOL, EUR, JPY, and Gold.\n\n"
+                            f"Subscribe ($49/mo) for instant VIP channel access:\n{checkout_url}"
+                        )
+                        requests.post(f"{base}/sendMessage", json={"chat_id": user_id, "text": welcome}, timeout=5)
+            except Exception:
+                time.sleep(5)
+        else:
+            time.sleep(10)
+
+threading.Thread(target=telegram_onboarding_loop, daemon=True).start()

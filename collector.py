@@ -68,11 +68,11 @@ def post_delayed_x_teaser(spiking_list, nyc_stamp):
         clean_assets = ", ".join([s.split(":")[0] for s in spiking_list])
         bot_link = urllib.parse.urlunparse(("https", "t.me", "/meridian_seismic_bot", "", "start=vip", ""))
         tweet_text = (
-            f"SEISMIC TELEMETRY RECEIPT ({nyc_stamp} EST)\n\n"
-            f"15m ago, institutional market makers pulled order-book liquidity simultaneously across {len(spiking_list)} desks: {clean_assets}.\n\n"
-            f"VIP subscribers received this P-wave warning live before repricing.\n\n"
-            f"Real-time alerts: {bot_link}"
-        )
+            f"SEISMIC TELEMETRY ({nyc_stamp} EST)\n\n"
+            f"15m ago, market makers pulled liquidity across {len(spiking_list)} desks: {clean_assets}.\n"
+            f"VIP alerts fired live before repricing.\n\n"
+            f"Live desk: {bot_link}"
+        )[:275]
         post_url = urllib.parse.urlunparse(("https", "api." + "x.com", "/2/tweets", "", "", ""))
         p_resp = requests.post(
             post_url,

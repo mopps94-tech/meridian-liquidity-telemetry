@@ -87,13 +87,22 @@ try:
         if not hist_df.empty:
             hist_df["timestamp"] = pd.to_datetime(hist_df["timestamp"], utc=True).dt.tz_convert(LOCAL_TZ)
             if selected_asset == "ALL ASSETS":
-                st.markdown(f'<div class="section-label">Cross-Asset Order-Book Spread Dispersion (NYC Time) — {tf_choice}</div>', unsafe_allow_html=True)
+                st.markdown(f'<div class="section-label">Composite Seismic Stress Index // Cross-Desk Telemetry (NYC Time) — {tf_choice}</div>', unsafe_allow_html=True)
+                piv = hist_df.pivot_table(index="timestamp", columns="asset", values="spike_ratio").sort_index().ffill().dropna()
+                cssi_raw = piv.mean(axis=1)
+                cssi_smooth = cssi_raw.rolling(3, min_periods=1).mean()
+                peak_desk = piv.idxmax(axis=1) + " (" + piv.max(axis=1).map("{:.2f}x".format) + ")"
+
                 fig = go.Figure()
-                palette = {"BTC/USD": "#38BDF8", "SOL/USD": "#A855F7", "EUR/USD": "#10B981", "USD/JPY": "#F59E0B", "XAU/USD": "#EAB308"}
-                for asset_name, group in hist_df.groupby("asset"):
-                    fig.add_trace(go.Scatter(x=group["timestamp"], y=group["spike_ratio"], mode="lines", name=asset_name, line=dict(width=1.8, color=palette.get(asset_name, "#94A3B8"))))
-                fig.add_hline(y=1.75, line_dash="dot", line_color="#EF4444", annotation_text="1.75x THRESHOLD", annotation_font_color="#EF4444", annotation_font_size=10)
-                fig.update_layout(template="plotly_dark", paper_bgcolor="#11161F", plot_bgcolor="#11161F", height=390, margin=dict(l=15, r=15, t=20, b=15), legend=dict(orientation="h", y=1.08), xaxis=dict(showgrid=True, gridcolor="#1E2633"), yaxis=dict(showgrid=True, gridcolor="#1E2633", title="Multiple (x)"), hovermode="x unified")
+                fig.add_trace(go.Scatter(
+                    x=piv.index, y=cssi_smooth, mode="lines", name="Composite Stress (CSSI)",
+                    line=dict(width=2.4, color="#38BDF8"),
+                    fill="tozeroy", fillcolor="rgba(56, 189, 248, 0.08)",
+                    customdata=peak_desk,
+                    hovertemplate="<b>CSSI:</b> %{y:.2f}x<br><b>Lead Desk:</b> %{customdata}<extra></extra>"
+                ))
+                fig.add_hline(y=1.75, line_dash="dot", line_color="#EF4444", annotation_text="1.75x CONTAGION THRESHOLD", annotation_font_color="#EF4444", annotation_font_size=10)
+                fig.update_layout(template="plotly_dark", paper_bgcolor="#11161F", plot_bgcolor="#11161F", height=390, margin=dict(l=15, r=15, t=20, b=15), showlegend=False, xaxis=dict(showgrid=True, gridcolor="#1E2633"), yaxis=dict(showgrid=True, gridcolor="#1E2633", title="Composite Multiple (x)"), hovermode="x unified")
                 st.plotly_chart(fig, use_container_width=True)
             else:
                 st.markdown(f'<div class="section-label">{selected_asset} // Price Action vs. Spread Tremors (NYC Time)</div>', unsafe_allow_html=True)

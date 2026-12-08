@@ -115,18 +115,14 @@ try:
 
         left_col, right_col = st.columns([1.9, 1])
         with left_col:
-            st.markdown(f'<div class="sec-hdr">{focus_asset} // Price Action Overlaid With Smoothed Liquidity Regime & Calibrated P99 Seismic Pins</div>', unsafe_allow_html=True)
-            sub["smooth_stress"] = sub["spike_ratio"].rolling(12, min_periods=1).mean()
-            pins = sub[sub["spike_ratio"] >= p99_thresh]
+            st.markdown(f'<div class="sec-hdr">{focus_asset} // 1-Min Bid-Ask Spread Uncertainty (BPS) vs. Spot Price</div>', unsafe_allow_html=True)
 
             fig = make_subplots(specs=[[{"secondary_y": True}]])
-            fig.add_trace(go.Scatter(x=sub["timestamp"], y=sub["smooth_stress"], name="Liquidity Stress Regime (15m Avg)", fill="tozeroy", fillcolor="rgba(56,189,248,0.10)", line=dict(color="#38BDF8", width=1.6)), secondary_y=False)
+            fig.add_trace(go.Bar(x=sub["timestamp"], y=sub["stress_bps"], name="1m Spread Uncertainty (BPS)", marker=dict(color="rgba(239, 68, 68, 0.82)", line=dict(width=0))), secondary_y=False)
             fig.add_trace(go.Scatter(x=sub["timestamp"], y=sub["price"], name=f"{focus_asset} Spot Price", line=dict(color="#F8FAFC", width=2.2)), secondary_y=True)
-            if not pins.empty:
-                fig.add_trace(go.Scatter(x=pins["timestamp"], y=pins["price"], mode="markers", name="P99 Extreme MM Pullback", marker=dict(color="#EF4444", size=8, symbol="diamond", line=dict(color="#07090D", width=1))), secondary_y=True)
 
-            fig.update_layout(template="plotly_dark", paper_bgcolor="#0D1117", plot_bgcolor="#0D1117", height=430, margin=dict(l=12, r=12, t=22, b=12), legend=dict(orientation="h", y=1.07, font=dict(size=11)), xaxis=dict(showgrid=True, gridcolor="#161C26"), hovermode="x unified")
-            fig.update_yaxes(title_text="Smoothed Stress (x)", showgrid=False, secondary_y=False)
+            fig.update_layout(template="plotly_dark", paper_bgcolor="#0D1117", plot_bgcolor="#0D1117", height=430, bargap=0.15, margin=dict(l=12, r=12, t=28, b=12), legend=dict(orientation="h", y=1.08, x=0, font=dict(size=11)), xaxis=dict(showgrid=True, gridcolor="#161C26"), hovermode="x unified")
+            fig.update_yaxes(title_text="Spread (BPS)", showgrid=False, rangemode="tozero", secondary_y=False)
             fig.update_yaxes(title_text=f"{focus_asset} ($)", showgrid=True, gridcolor="#161C26", secondary_y=True)
             st.plotly_chart(fig, use_container_width=True)
 

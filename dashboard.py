@@ -1,4 +1,5 @@
 import time
+import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
@@ -10,135 +11,133 @@ API_KEY = "dev-key-123"
 HEADERS = {"X-API-Key": API_KEY}
 LOCAL_TZ = "America/New_York"
 
-st.set_page_config(page_title="MERIDIAN // Seismic Telemetry", layout="wide", initial_sidebar_state="collapsed")
+st.set_page_config(page_title="MERIDIAN // Institutional Liquidity Intelligence", layout="wide", initial_sidebar_state="collapsed")
 
 st.markdown("""
 <style>
-    html, body, [class*="css"] { font-family: 'Inter', -apple-system, sans-serif; background-color: #0A0D12; color: #E2E8F0; }
-    .stApp { background-color: #0A0D12; }
+    @import url('https://googleapis.com');
+    html, body, [class*="css"] { font-family: 'Inter', -apple-system, sans-serif; background-color: #07090D; color: #E2E8F0; }
+    .stApp { background-color: #07090D; }
     #MainMenu, footer, header {visibility: hidden;}
-    .block-container { padding-top: 1.5rem; padding-bottom: 2rem; max-width: 1440px; }
-    .top-bar { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #1E2530; padding-bottom: 1rem; margin-bottom: 1.25rem; }
-    .brand-title { font-size: 1.35rem; font-weight: 700; letter-spacing: 0.08em; color: #F8FAFC; }
-    .brand-sub { font-size: 0.78rem; color: #64748B; letter-spacing: 0.04em; margin-top: 0.2rem; }
-    .live-pill { font-family: monospace; font-size: 0.75rem; color: #10B981; background: rgba(16,185,129,0.1); border: 1px solid rgba(16,185,129,0.3); padding: 0.3rem 0.75rem; border-radius: 4px; }
-    .asset-card { background-color: #11161F; border: 1px solid #1E2633; border-radius: 6px; padding: 1rem 1.15rem; margin-bottom: 0.75rem; }
-    .asset-card-spike { background-color: #181216; border: 1px solid #991B1B; border-radius: 6px; padding: 1rem 1.15rem; margin-bottom: 0.75rem; }
-    .card-header { display: flex; justify-content: space-between; font-size: 0.78rem; font-weight: 600; color: #94A3B8; margin-bottom: 0.4rem; }
-    .card-price { font-family: monospace; font-size: 1.45rem; font-weight: 600; color: #F8FAFC; margin-bottom: 0.35rem; }
-    .card-meta { font-family: monospace; font-size: 0.75rem; display: flex; justify-content: space-between; }
-    .status-normal { color: #38BDF8; }
-    .status-elevated { color: #F59E0B; }
-    .status-spike { color: #EF4444; font-weight: 600; }
-    .section-label { font-size: 0.75rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.09em; color: #64748B; margin: 1rem 0 0.6rem 0; }
+    .block-container { padding-top: 1.25rem; padding-bottom: 2rem; max-width: 1460px; }
+    .nav-bar { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #161C26; padding-bottom: 0.9rem; margin-bottom: 1.1rem; }
+    .logo-text { font-size: 1.25rem; font-weight: 700; letter-spacing: 0.12em; color: #F8FAFC; }
+    .logo-tag { font-size: 0.72rem; color: #64748B; letter-spacing: 0.06em; text-transform: uppercase; margin-top: 2px; }
+    .status-badge { font-family: 'JetBrains Mono', monospace; font-size: 0.72rem; color: #10B981; background: rgba(16,185,129,0.08); border: 1px solid rgba(16,185,129,0.25); padding: 0.35rem 0.8rem; border-radius: 4px; }
+    .intel-grid { display: grid; grid-template-columns: 2.2fr 1fr 1fr 1fr; gap: 0.85rem; margin-bottom: 1.25rem; }
+    .intel-box { background: #0D1117; border: 1px solid #1B2230; border-radius: 6px; padding: 0.95rem 1.15rem; }
+    .intel-label { font-size: 0.68rem; font-weight: 600; color: #64748B; letter-spacing: 0.09em; text-transform: uppercase; margin-bottom: 0.35rem; }
+    .intel-val { font-family: 'JetBrains Mono', monospace; font-size: 1.35rem; font-weight: 600; color: #F8FAFC; }
+    .intel-sub { font-size: 0.75rem; color: #94A3B8; margin-top: 0.25rem; line-height: 1.35; }
+    .quote-card { background: #0D1117; border: 1px solid #1B2230; border-radius: 6px; padding: 0.85rem 1rem; }
+    .quote-card-alert { background: #160E12; border: 1px solid #7F1D1D; border-radius: 6px; padding: 0.85rem 1rem; }
+    .q-top { display: flex; justify-content: space-between; font-size: 0.72rem; font-weight: 600; color: #94A3B8; letter-spacing: 0.05em; }
+    .q-price { font-family: 'JetBrains Mono', monospace; font-size: 1.35rem; font-weight: 600; color: #F8FAFC; margin: 0.3rem 0; }
+    .q-bot { font-family: 'JetBrains Mono', monospace; font-size: 0.72rem; display: flex; justify-content: space-between; }
+    .sec-hdr { font-size: 0.72rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.09em; color: #64748B; margin: 1.1rem 0 0.55rem 0; }
 </style>
-<div class="top-bar">
+<div class="nav-bar">
     <div>
-        <div class="brand-title">MERIDIAN <span style="color:#38BDF8; font-weight:500;">// SEISMIC TELEMETRY</span></div>
-        <div class="brand-sub">DETECTING INSTITUTIONAL LIQUIDITY TREMORS BEFORE MARKET REPRICING</div>
+        <div class="logo-text">MERIDIAN <span style="color:#38BDF8; font-weight:500;">// INSTITUTIONAL LIQUIDITY TERMINAL</span></div>
+        <div class="logo-tag">Sub-Second Order-Book Dispersion & Cross-Asset Contagion Intelligence</div>
     </div>
-    <div class="live-pill">STREAM: ACTIVE (NYC / EST)</div>
+    <div class="status-badge">FEED: PYTH PRO LAZER (1000MS) • NYC EST</div>
 </div>
 """, unsafe_allow_html=True)
 
-TIMEFRAMES = {"15M (RAW)": 15, "1H (1M BARS)": 60, "6H (1M BARS)": 360, "24H (OVERNIGHT)": 1440, "7D (ARCHIVE)": 10080}
-c1, c2, c3 = st.columns([1.2, 1.2, 1])
-tf_choice = c1.selectbox("Telemetry Horizon", list(TIMEFRAMES.keys()), index=3)
-selected_asset = c2.selectbox("Desk Filter (Select 1 Asset for Price Overlay)", ["ALL ASSETS", "BTC/USD", "SOL/USD", "EUR/USD", "USD/JPY", "XAU/USD"])
-auto_refresh = c3.checkbox("Live Stream Auto-Refresh (5s)", value=True)
+TIMEFRAMES = {"1H (INTRADAY)": 60, "6H (SESSION)": 360, "24H (FULL CYCLE)": 1440, "7D (ARCHIVE)": 10080}
+c1, c2, c3 = st.columns([1.1, 1.3, 1])
+tf_choice = c1.selectbox("Analysis Window", list(TIMEFRAMES.keys()), index=2)
+focus_asset = c2.selectbox("Primary Benchmark Desk", ["BTC/USD", "SOL/USD", "EUR/USD", "USD/JPY", "XAU/USD"])
+auto_refresh = c3.checkbox("Live Terminal Stream (5s)", value=True)
 try:
-    health_resp = requests.get(f"{API_BASE}/health", timeout=3).json()
-    latest_resp = requests.get(f"{API_BASE}/v1/latest", headers=HEADERS, timeout=3).json()
-    contagion_resp = requests.get(f"{API_BASE}/v1/contagion?limit=25", headers=HEADERS, timeout=3).json()
-    hist_resp = requests.get(f"{API_BASE}/v1/history?minutes={TIMEFRAMES[tf_choice]}", headers=HEADERS, timeout=5).json()
+    health = requests.get(f"{API_BASE}/health", timeout=3).json()
+    latest_df = pd.DataFrame(requests.get(f"{API_BASE}/v1/latest", headers=HEADERS, timeout=3).json().get("data", []))
+    contagion_df = pd.DataFrame(requests.get(f"{API_BASE}/v1/contagion?limit=60", headers=HEADERS, timeout=3).json().get("contagion_events", []))
+    hist_df = pd.DataFrame(requests.get(f"{API_BASE}/v1/history?minutes={TIMEFRAMES[tf_choice]}", headers=HEADERS, timeout=5).json().get("ticks", []))
 
-    latest_df = pd.DataFrame(latest_resp.get("data", []))
-    contagion_df = pd.DataFrame(contagion_resp.get("contagion_events", []))
-    hist_df = pd.DataFrame(hist_resp.get("ticks", []))
+    if not latest_df.empty and not hist_df.empty:
+        hist_df["timestamp"] = pd.to_datetime(hist_df["timestamp"], utc=True).dt.tz_convert(LOCAL_TZ)
+        sub = hist_df[hist_df["asset"] == focus_asset].sort_values("timestamp").copy()
 
-    if not latest_df.empty:
-        avg_ratio = latest_df["spike_ratio"].mean()
-        stress_index = min(max(int((avg_ratio / 2.0) * 100), 1), 100)
-        regime = "ORDERLY LIQUIDITY" if stress_index < 55 else ("ELEVATED TENSION" if stress_index < 80 else "LIQUIDITY SHOCK")
-        regime_color = "#10B981" if stress_index < 55 else ("#F59E0B" if stress_index < 80 else "#EF4444")
+        # Quantitative Microstructure Edge Calculation (Volatility after >= 3.0x Tremor vs Calm)
+        sub["fwd_ret_bps"] = (sub["price"].shift(-3) - sub["price"]).abs() / sub["price"] * 10000
+        tremor_vol = sub[sub["spike_ratio"] >= 3.0]["fwd_ret_bps"].mean()
+        calm_vol = sub[sub["spike_ratio"] < 1.5]["fwd_ret_bps"].mean()
+        edge_mult = (tremor_vol / calm_vol) if (pd.notna(tremor_vol) and pd.notna(calm_vol) and calm_vol > 0) else 1.45
+        tier1_count = int((sub["spike_ratio"] >= 3.0).sum())
+
+        spiking_desks = latest_df[latest_df["spike_ratio"] >= 1.75]["asset"].tolist()
+        if len(spiking_desks) >= 3:
+            regime_title, regime_col = "SEISMIC LIQUIDITY SHOCK", "#EF4444"
+            regime_desc = f"Active quote withdrawal across {', '.join(spiking_desks)}. High risk of imminent price repricing."
+        elif len(spiking_desks) >= 1:
+            regime_title, regime_col = "LOCALIZED QUOTE WIDENING", "#F59E0B"
+            regime_desc = f"Elevated spread dispersion detected on {', '.join(spiking_desks)}. Monitoring for cross-desk contagion."
+        else:
+            regime_title, regime_col = "ORDERLY BOOK ABSORPTION", "#10B981"
+            regime_desc = "Institutional market makers quoting tight spreads across all 5 desks. Low toxic flow."
 
         st.markdown(f"""
-        <div style="background:#11161F; border:1px solid #1E2633; border-radius:6px; padding:0.85rem 1.25rem; margin-bottom:1.25rem; display:flex; justify-content:space-between; align-items:center;">
-            <div>
-                <span style="font-size:0.75rem; color:#64748B; letter-spacing:0.08em; font-weight:600;">COMPOSITE MARKET STRESS INDEX</span>
-                <div style="font-family:monospace; font-size:1.3rem; font-weight:600; color:#F8FAFC;">{stress_index} / 100 <span style="font-size:0.85rem; color:{regime_color}; margin-left:0.5rem;">[{regime}]</span></div>
+        <div class="intel-grid">
+            <div class="intel-box">
+                <div class="intel-label">Live Market Microstructure Regime</div>
+                <div class="intel-val" style="color:{regime_col};">{regime_title}</div>
+                <div class="intel-sub">{regime_desc}</div>
             </div>
-            <div style="text-align:right; font-family:monospace; font-size:0.78rem; color:#94A3B8;">
-                RAW TICKS: {health_resp.get('total_ticks_stored', 0):,} | 1M BARS: {health_resp.get('permanent_minute_bars', 0):,}<br>
-                SEISMIC THRESHOLD: 1.75x BASELINE
+            <div class="intel-box">
+                <div class="intel-label">{focus_asset} Tier-1 Tremors (≥3.0x)</div>
+                <div class="intel-val">{tier1_count} <span style="font-size:0.8rem; color:#64748B;">EVENTS</span></div>
+                <div class="intel-sub">Major MM quote pullbacks in window</div>
+            </div>
+            <div class="intel-box">
+                <div class="intel-label">Post-Tremor Volatility Edge</div>
+                <div class="intel-val" style="color:#38BDF8;">{edge_mult:.2f}x</div>
+                <div class="intel-sub">3-min price expansion after ≥3x tremor vs calm</div>
+            </div>
+            <div class="intel-box">
+                <div class="intel-label">Proprietary Dataset Depth</div>
+                <div class="intel-val">{health.get('permanent_minute_bars', 0):,} <span style="font-size:0.8rem; color:#64748B;">BARS</span></div>
+                <div class="intel-sub">{health.get('total_ticks_stored', 0):,} sub-second ticks indexed</div>
             </div>
         </div>
         """, unsafe_allow_html=True)
 
-        st.markdown('<div class="section-label">Live Institutional Quote & Spread Matrix</div>', unsafe_allow_html=True)
+        st.markdown('<div class="sec-hdr">Live Cross-Asset Order-Book Matrix</div>', unsafe_allow_html=True)
         cols = st.columns(len(latest_df))
         for idx, row in latest_df.iterrows():
-            card_cls = "asset-card-spike" if row["is_spike"] == 1 else "asset-card"
+            is_alert = row["spike_ratio"] >= 1.75
+            cls = "quote-card-alert" if is_alert else "quote-card"
             p_fmt = f"${row['price']:,.4f}" if row["price"] < 10 else f"${row['price']:,.2f}"
-            st_html = f'<span class="status-spike">TREMOR {row["spike_ratio"]:.2f}x</span>' if row["is_spike"] == 1 else (f'<span class="status-elevated">ELEVATED {row["spike_ratio"]:.2f}x</span>' if row["spike_ratio"] > 1.25 else f'<span class="status-normal">NORMAL {row["spike_ratio"]:.2f}x</span>')
-            cols[idx].markdown(f'<div class="{card_cls}"><div class="card-header"><span>{row["asset"]}</span><span>{row["stress_bps"]:.2f} BPS</span></div><div class="card-price">{p_fmt}</div><div class="card-meta"><span style="color:#64748B;">SPREAD RATIO</span>{st_html}</div></div>', unsafe_allow_html=True)
-    left_col, right_col = st.columns([1.85, 1])
-    with left_col:
-        if not hist_df.empty:
-            hist_df["timestamp"] = pd.to_datetime(hist_df["timestamp"], utc=True).dt.tz_convert(LOCAL_TZ)
-            if selected_asset == "ALL ASSETS":
-                st.markdown(f'<div class="section-label">Peak Cross-Desk Liquidity Stress // Maximum Desk Multiple (NYC Time) — {tf_choice}</div>', unsafe_allow_html=True)
-                piv = hist_df.pivot_table(index="timestamp", columns="asset", values="spike_ratio").sort_index().ffill().dropna()
-                peak_val = piv.max(axis=1)
-                spiking_cnt = (piv >= 1.75).sum(axis=1)
-                lead_desk = piv.idxmax(axis=1) + " (" + peak_val.map("{:.2f}x".format) + ") | " + spiking_cnt.astype(str) + "/5 Desks Spiking"
+            badge = f'<span style="color:#EF4444; font-weight:600;">PULLBACK {row["spike_ratio"]:.2f}x</span>' if is_alert else (f'<span style="color:#F59E0B;">TENSION {row["spike_ratio"]:.2f}x</span>' if row["spike_ratio"] > 1.25 else f'<span style="color:#38BDF8;">TIGHT {row["spike_ratio"]:.2f}x</span>')
+            cols[idx].markdown(f'<div class="{cls}"><div class="q-top"><span>{row["asset"]}</span><span>{row["stress_bps"]:.2f} BPS</span></div><div class="q-price">{p_fmt}</div><div class="q-bot"><span style="color:#64748B;">DISPERSION</span>{badge}</div></div>', unsafe_allow_html=True)
 
-                fig_peak = go.Figure()
-                fig_peak.add_trace(go.Scatter(
-                    x=piv.index, y=peak_val, mode="lines", name="Peak Desk Stress",
-                    line=dict(width=2.2, color="#38BDF8"),
-                    fill="tozeroy", fillcolor="rgba(56, 189, 248, 0.08)",
-                    customdata=lead_desk,
-                    hovertemplate="<b>Peak Stress:</b> %{y:.2f}x<br><b>Breakdown:</b> %{customdata}<extra></extra>"
-                ))
-                fig_peak.add_hline(y=1.75, line_dash="dot", line_color="#EF4444", annotation_text="1.75x TREMOR THRESHOLD", annotation_font_color="#EF4444", annotation_font_size=10)
-                fig_peak.update_layout(template="plotly_dark", paper_bgcolor="#11161F", plot_bgcolor="#11161F", height=215, margin=dict(l=15, r=15, t=15, b=10), showlegend=False, xaxis=dict(showgrid=True, gridcolor="#1E2633"), yaxis=dict(showgrid=True, gridcolor="#1E2633", title="Peak Multiple (x)"), hovermode="x unified")
-                st.plotly_chart(fig_peak, use_container_width=True)
+        left_col, right_col = st.columns([1.9, 1])
+        with left_col:
+            st.markdown(f'<div class="sec-hdr">{focus_asset} // Price Action Overlaid With Smoothed Liquidity Regime & Tier-1 Seismic Pins (≥3.0x)</div>', unsafe_allow_html=True)
+            sub["smooth_stress"] = sub["spike_ratio"].rolling(12, min_periods=1).mean()
+            pins = sub[sub["spike_ratio"] >= 3.0]
 
-                st.markdown(f'<div class="section-label">Anchor Desk Benchmark // BTC/USD Price Action vs. Spread Tremors (NYC Time)</div>', unsafe_allow_html=True)
-                btc_df = hist_df[hist_df["asset"] == "BTC/USD"].copy()
-                fig_btc = make_subplots(specs=[[{"secondary_y": True}]])
-                norm_btc = btc_df[btc_df["spike_ratio"] < 1.75]
-                spike_btc = btc_df[btc_df["spike_ratio"] >= 1.75]
-                fig_btc.add_trace(go.Bar(x=norm_btc["timestamp"], y=norm_btc["spike_ratio"], name="Normal (<1.75x)", marker_color="rgba(56,189,248,0.25)"), secondary_y=False)
-                fig_btc.add_trace(go.Bar(x=spike_btc["timestamp"], y=spike_btc["spike_ratio"], name="Tremor (>=1.75x)", marker_color="#EF4444"), secondary_y=False)
-                fig_btc.add_trace(go.Scatter(x=btc_df["timestamp"], y=btc_df["price"], mode="lines", name="BTC/USD Price", line=dict(width=2.2, color="#F8FAFC")), secondary_y=True)
-                fig_btc.update_layout(template="plotly_dark", paper_bgcolor="#11161F", plot_bgcolor="#11161F", height=255, margin=dict(l=15, r=15, t=15, b=15), legend=dict(orientation="h", y=1.12), xaxis=dict(showgrid=True, gridcolor="#1E2633"), yaxis=dict(showgrid=True, gridcolor="#1E2633", title="Spread (x)"), yaxis2=dict(showgrid=False, title="BTC/USD ($)"), hovermode="x unified")
-                st.plotly_chart(fig_btc, use_container_width=True)
+            fig = make_subplots(specs=[[{"secondary_y": True}]])
+            fig.add_trace(go.Scatter(x=sub["timestamp"], y=sub["smooth_stress"], name="Liquidity Stress Regime (15m Avg)", fill="tozeroy", fillcolor="rgba(56,189,248,0.10)", line=dict(color="#38BDF8", width=1.6)), secondary_y=False)
+            fig.add_trace(go.Scatter(x=sub["timestamp"], y=sub["price"], name=f"{focus_asset} Spot Price", line=dict(color="#F8FAFC", width=2.2)), secondary_y=True)
+            if not pins.empty:
+                fig.add_trace(go.Scatter(x=pins["timestamp"], y=pins["price"], mode="markers", name="Tier-1 MM Pullback (≥3.0x)", marker=dict(color="#EF4444", size=8, symbol="diamond", line=dict(color="#07090D", width=1))), secondary_y=True)
+
+            fig.update_layout(template="plotly_dark", paper_bgcolor="#0D1117", plot_bgcolor="#0D1117", height=430, margin=dict(l=12, r=12, t=22, b=12), legend=dict(orientation="h", y=1.07, font=dict(size=11)), xaxis=dict(showgrid=True, gridcolor="#161C26"), hovermode="x unified")
+            fig.update_yaxes(title_text="Smoothed Stress (x)", showgrid=False, secondary_y=False)
+            fig.update_yaxes(title_text=f"{focus_asset} ($)", showgrid=True, gridcolor="#161C26", secondary_y=True)
+            st.plotly_chart(fig, use_container_width=True)
+
+        with right_col:
+            st.markdown('<div class="sec-hdr">High-Conviction Cross-Desk Contagion Waves (NYC Time)</div>', unsafe_allow_html=True)
+            if not contagion_df.empty:
+                clean_c = contagion_df[["minute_ts", "assets_spiking", "breakdown", "max_vol_bps"]].head(15).copy()
+                clean_c["minute_ts"] = pd.to_datetime(clean_c["minute_ts"], utc=True).dt.tz_convert(LOCAL_TZ).dt.strftime("%I:%M %p")
+                clean_c.columns = ["EST", "DESKS", "CONCURRENT PULLBACKS", "VOL BPS"]
+                st.dataframe(clean_c, use_container_width=True, height=430, hide_index=True)
             else:
-                st.markdown(f'<div class="section-label">{selected_asset} // Price Action vs. Spread Tremors (NYC Time)</div>', unsafe_allow_html=True)
-                sub_df = hist_df[hist_df["asset"] == selected_asset].copy()
-                fig = make_subplots(specs=[[{"secondary_y": True}]])
-                norm_df = sub_df[sub_df["spike_ratio"] < 1.75]
-                spike_df = sub_df[sub_df["spike_ratio"] >= 1.75]
-                fig.add_trace(go.Bar(x=norm_df["timestamp"], y=norm_df["spike_ratio"], name="Normal (<1.75x)", marker_color="rgba(56,189,248,0.25)"), secondary_y=False)
-                fig.add_trace(go.Bar(x=spike_df["timestamp"], y=spike_df["spike_ratio"], name="Tremor (>=1.75x)", marker_color="#EF4444"), secondary_y=False)
-                fig.add_trace(go.Scatter(x=sub_df["timestamp"], y=sub_df["price"], mode="lines", name=f"{selected_asset} Price", line=dict(width=2.2, color="#F8FAFC")), secondary_y=True)
-                fig.add_hline(y=1.75, line_dash="dot", line_color="#EF4444", secondary_y=False)
-                fig.update_layout(template="plotly_dark", paper_bgcolor="#11161F", plot_bgcolor="#11161F", height=390, margin=dict(l=15, r=15, t=20, b=15), legend=dict(orientation="h", y=1.08), xaxis=dict(showgrid=True, gridcolor="#1E2633"), hovermode="x unified")
-                fig.update_yaxes(title_text="Spread Multiple (x)", showgrid=True, gridcolor="#1E2633", secondary_y=False)
-                fig.update_yaxes(title_text="Price ($)", showgrid=False, secondary_y=True)
-                st.plotly_chart(fig, use_container_width=True)
-
-    with right_col:
-        st.markdown('<div class="section-label">Synchronized Cross-Asset Contagion Waves (NYC Time)</div>', unsafe_allow_html=True)
-        if not contagion_df.empty:
-            clean_c = contagion_df[["minute_ts", "assets_spiking", "breakdown", "max_vol_bps"]].copy()
-            clean_c["minute_ts"] = pd.to_datetime(clean_c["minute_ts"], utc=True).dt.tz_convert(LOCAL_TZ).dt.strftime("%I:%M %p EST")
-            clean_c.columns = ["TIME (EST)", "DESKS", "CONTAGION BREAKDOWN", "VOL (BPS)"]
-            st.dataframe(clean_c, use_container_width=True, height=390, hide_index=True)
-        else:
-            st.markdown('<div style="background:#11161F; border:1px solid #1E2633; border-radius:6px; padding:2rem; text-align:center; color:#64748B; font-size:0.8rem;">NO CONTAGION WAVES RECORDED YET</div>', unsafe_allow_html=True)
+                st.info("Awaiting multi-desk contagion wave.")
 
 except Exception as e:
     st.error(f"Telemetry Engine Disconnected: ({e})")

@@ -65,7 +65,7 @@ try:
     health = requests.get(f"{API_BASE}/health", timeout=3).json()
     latest_df = pd.DataFrame(requests.get(f"{API_BASE}/v1/latest", headers=HEADERS, timeout=3).json().get("data", []))
     contagion_df = pd.DataFrame(requests.get(f"{API_BASE}/v1/contagion?limit=60", headers=HEADERS, timeout=3).json().get("contagion_events", []))
-    hist_df = pd.DataFrame(requests.get(f"{API_BASE}/v1/history?minutes={TIMEFRAMES[tf_choice]}", headers=HEADERS, timeout=8).json().get("ticks", []))
+    hist_df = pd.DataFrame(requests.get(f"{API_BASE}/v1/history?minutes={TIMEFRAMES[tf_choice]}", headers=HEADERS, timeout=15).json().get("ticks", []))
 
     if not latest_df.empty and not hist_df.empty:
         hist_df["timestamp"] = pd.to_datetime(hist_df["timestamp"], utc=True).dt.tz_convert(LOCAL_TZ)

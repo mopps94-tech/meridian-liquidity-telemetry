@@ -76,7 +76,7 @@ def contagion_waves(limit: int = Query(25, ge=1, le=200), x_api_key: Optional[st
     return {"contagion_events": [dict(r) for r in rows]}
 
 @app.get("/v1/history")
-def history(minutes: int = Query(1440, ge=5, le=43200), x_api_key: Optional[str] = Header(None)):
+def history(minutes: int = Query(1440, ge=5, le=525600), x_api_key: Optional[str] = Header(None)):
     verify_key(x_api_key)
     cutoff = (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat()
     with get_db() as conn:

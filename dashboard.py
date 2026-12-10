@@ -122,7 +122,7 @@ try:
             p_fmt = f"${row['price']:,.4f}" if row["price"] < 10 else f"${row['price']:,.2f}"
             badge = f'<span style="color:#FF3B5C; font-weight:600;">PULLBACK {row["spike_ratio"]:.2f}x</span>' if is_alert else (f'<span style="color:#F59E0B;">TENSION {row["spike_ratio"]:.2f}x</span>' if row["spike_ratio"] > 1.25 else f'<span style="color:#38BDF8;">TIGHT {row["spike_ratio"]:.2f}x</span>')
             cols[idx].markdown(f'<div class="{cls}"><div class="q-top"><span>{row["asset"]}</span><span>{row["stress_bps"]:.2f} BPS</span></div><div class="q-price">{p_fmt}</div><div class="q-bot"><span style="color:#64748B;">DISPERSION</span>{badge}</div></div>', unsafe_allow_html=True)
-        is_macro_regime = tf_choice in ["1W (WEEKLY REGIME)", "1M (MONTHLY REGIME)"]
+        is_macro_regime = tf_choice in ["1M (MONTHLY REGIME)"]
 
         if is_macro_regime:
             st.markdown(f'<div class="sec-hdr">{focus_asset} // Aggregated Basis-Point Spread Uncertainty Regime ({tf_choice})</div>', unsafe_allow_html=True)

@@ -174,7 +174,7 @@ try:
         now_est = hist_df["timestamp"].max()
         micro_df = hist_df[hist_df["timestamp"] >= (now_est - pd.Timedelta(minutes=60))].copy()
         lead_row = latest_df.sort_values("spike_ratio", ascending=False).iloc[0]
-        micro_spikes = micro_df[(micro_df["stress_bps"] >= 3.5) | (micro_df["spike_ratio"] >= 2.5)]
+        micro_spikes = micro_df[micro_df["spike_ratio"] >= 2.5]
 
         if not micro_spikes.empty:
             last_spk = micro_spikes.sort_values("timestamp").iloc[-1]

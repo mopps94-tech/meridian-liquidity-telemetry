@@ -107,10 +107,14 @@ TIMEFRAMES = {
     "1M (MONTHLY REGIME)": 43200
 }
 
-c1, c2, c3 = st.columns([1.2, 1.2, 0.9])
+c1, c2, c3, c4 = st.columns([1.15, 1.15, 0.85, 0.85])
 tf_choice = c1.selectbox("Analysis Window", list(TIMEFRAMES.keys()), index=1)
 focus_asset = c2.selectbox("Benchmark Desk", ["BTC/USD", "SOL/USD", "EUR/USD", "USD/JPY", "XAU/USD"])
-auto_refresh = c3.checkbox("Live Stream (5s)", value=True)
+full_chart = c3.toggle("⛶ Full-Screen Chart", value=False)
+auto_refresh = c4.toggle("⚡ Auto-Stream (5s)", value=False)
+if not auto_refresh:
+    if st.button("🔄 Refresh Telemetry Now", use_container_width=True):
+        st.rerun()
 
 try:
     health = requests.get(f"{API_BASE}/health", timeout=3).json()
@@ -324,7 +328,11 @@ try:
             rank_df.columns = ["PERIOD", "UNCERTAINTY SCORE", "P95 TAIL SPREAD", "PEAK SPIKE", "SHOCK MINS (≥3.5)", "COVERAGE"]
             st.dataframe(rank_df, use_container_width=True, hide_index=True)
         else:
-            left_col, right_col = st.columns([1.9, 1])
+            if full_chart:
+                left_col = st.container()
+                right_col = None
+            else:
+                left_col, right_col = st.columns([1.9, 1])
             with left_col:
                 st.markdown(f'<div class="sec-hdr">{focus_asset} // Spread Uncertainty vs. Spot Price ({tf_choice} • NYC Time)</div>', unsafe_allow_html=True)
                 sub = sub.copy()
@@ -360,11 +368,13 @@ try:
                         lon_open = pd.Timestamp(f"{d} 03:00:00", tz=LOCAL_TZ)
                         ny_open = pd.Timestamp(f"{d} 09:30:00", tz=LOCAL_TZ)
                         if t_min <= lon_open <= t_max:
-                            fig.add_vline(x=lon_open.timestamp() * 1000, line_width=1, line_dash="dot", line_color="rgba(245, 158, 11, 0.55)")
-                            fig.add_annotation(x=lon_open, y=1.0, yref="paper", text="LON 03:00", showarrow=False, font=dict(color="#F59E0B", size=9), yanchor="bottom")
+                            fig.add_vline(x=lon_open.timestamp() * 1000, line_width=1, line_dash="dot", line_color="rgba(245, 158, 11, 0.45)")
+                            if TIMEFRAMES[tf_choice] <= 720:
+                                fig.add_annotation(x=lon_open, y=1.0, yref="paper", text="LON 03:00", showarrow=False, font=dict(color="#F59E0B", size=9), yanchor="bottom")
                         if t_min <= ny_open <= t_max:
                             fig.add_vline(x=ny_open.timestamp() * 1000, line_width=1.2, line_dash="dash", line_color="rgba(56, 189, 248, 0.75)")
-                            fig.add_annotation(x=ny_open, y=1.0, yref="paper", text="NY OPEN 09:30", showarrow=False, font=dict(color="#38BDF8", size=9), yanchor="bottom")
+                            if TIMEFRAMES[tf_choice] <= 1440:
+                                fig.add_annotation(x=ny_open, y=1.0, yref="paper", text="NY 09:30", showarrow=False, font=dict(color="#38BDF8", size=9), yanchor="bottom")
 
                     peak_row = sub.loc[sub["stress_bps"].idxmax()]
                     peak_time_str = peak_row["local_ts"].strftime("%I:%M %p")
@@ -381,11 +391,11 @@ try:
                 max_bps = float(sub["stress_bps"].max()) if not sub.empty else 1.0
                 fig.update_layout(
                     template="plotly_dark", paper_bgcolor="#0D1117", plot_bgcolor="#0D1117",
-                    height=430, bargap=0.12, dragmode="pan",
+                    height=560 if full_chart else 430, bargap=0.08, dragmode="pan",
                     margin=dict(l=10, r=42, t=38, b=12),
                     legend=dict(orientation="h", y=1.13, x=0, font=dict(size=10)),
                     xaxis=dict(
-                        showgrid=True, gridcolor="#161C26", tickformat="%I:%M %p",
+                        showgrid=True, gridcolor="#161C26", tickformat="%b %d" if TIMEFRAMES[tf_choice] > 1440 else "%I:%M %p", nticks=6, fixedrange=False,
                         hoverformat="%b %d, %I:%M %p EST", showspikes=True, spikemode="across",
                         spikesnap="cursor", spikecolor="rgba(148, 163, 184, 0.4)", spikethickness=1
                     ),
@@ -395,6 +405,8 @@ try:
                 fig.update_yaxes(title_text=None, showgrid=True, gridcolor="#161C26", fixedrange=True, secondary_y=True)
                 st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False, "scrollZoom": True})
 
+            if right_col is None:
+                right_col = st.container()
             with right_col:
                 st.markdown('<div class="sec-hdr">High-Conviction Cross-Desk Contagion Waves (NYC Time)</div>', unsafe_allow_html=True)
                 if not contagion_df.empty:

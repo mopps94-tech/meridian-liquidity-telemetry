@@ -351,6 +351,199 @@ try:
                 else:
                     st.info("Awaiting multi-desk contagion wave.")
 
+        # --- CROSS-ASSET LEAD-LAG PROPAGATION MATRIX (UNDENIABLE ALPHA ENGINE) ---
+        st.markdown(f'<div class="sec-hdr">Cross-Asset Lead-Lag Causality & Propagation Matrix ({tf_choice} • 1–15m Follow-Through)</div>', unsafe_allow_html=True)
+        assets_order = ["BTC/USD", "SOL/USD", "EUR/USD", "USD/JPY", "XAU/USD"]
+        piv_sr = hist_df.pivot_table(index="timestamp", columns="asset", values="spike_ratio").sort_index().ffill()
+        piv_px = hist_df.pivot_table(index="timestamp", columns="asset", values="price").sort_index().ffill()
+
+        avail_assets = [a for a in assets_order if a in piv_sr.columns]
+        if len(avail_assets) >= 2 and len(piv_sr) >= 20:
+            prob_mat = np.zeros((len(avail_assets), len(avail_assets)))
+            text_mat = [["" for _ in avail_assets] for _ in avail_assets]
+            alpha_pairs = []
+
+            for i, leader in enumerate(avail_assets):
+                s_lead = piv_sr[leader]
+                # Distinct shock onsets (>= 2.0x preceded by < 1.75x, spaced at least 10m apart)
+                raw_onsets = s_lead[(s_lead >= 2.0) & (s_lead.shift(1).fillna(0) < 1.75)].index
+                onsets = []
+                for ts in raw_onsets:
+                    if not onsets or (ts - onsets[-1]).total_seconds() >= 600:
+                        onsets.append(ts)
+
+                for j, follower in enumerate(avail_assets):
+                    if i == j:
+                        prob_mat[i, j] = np.nan
+                        text_mat[i][j] = "—"
+                        continue
+                    if not onsets:
+                        text_mat[i][j] = "0%"
+                        continue
+
+                    s_fol = piv_sr[follower]
+                    p_fol = piv_px[follower]
+                    hits, lags, moves_bps = 0, [], []
+
+                    for t0 in onsets:
+                        win = s_fol[(s_fol.index > t0) & (s_fol.index <= t0 + pd.Timedelta(minutes=15))]
+                        trig = win[win >= 1.75]
+                        if not trig.empty:
+                            hits += 1
+                            t_hit = trig.index[0]
+                            lag_min = max((t_hit - t0).total_seconds() / 60.0, 0.5)
+                            lags.append(lag_min)
+                            p0 = float(p_fol.loc[t0]) if t0 in p_fol.index else np.nan
+                            p_after_win = p_fol[(p_fol.index >= t_hit) & (p_fol.index <= t_hit + pd.Timedelta(minutes=5))]
+                            if pd.notna(p0) and p0 > 0 and not p_after_win.empty:
+                                max_move = float(((p_after_win - p0).abs() / p0 * 10000).max())
+                                moves_bps.append(max_move)
+
+                    rate = (hits / len(onsets)) * 100.0
+                    med_lag = float(np.median(lags)) if lags else 0.0
+                    med_bps = float(np.median(moves_bps)) if moves_bps else 0.0
+                    prob_mat[i, j] = rate
+                    text_mat[i][j] = f"{rate:.0f}%<br>({med_lag:.1f}m)" if hits > 0 else "0%"
+
+                    if len(onsets) >= 2 and hits >= 1:
+                        alpha_pairs.append({
+                            "LEADER DESK (BREAKS 1ST)": leader,
+                            "FOLLOWER DESK (LAGS)": follower,
+                            "LEADER SHOCKS": len(onsets),
+                            "PROPAGATION RATE": f"{rate:.0f}% ({hits}/{len(onsets)})",
+                            "MEDIAN LEAD WINDOW": f"{med_lag:.1f} min",
+                            "FOLLOWER REPRICING": f"{med_bps:.1f} bps",
+                            "_sort": (rate, med_bps)
+                        })
+
+            ll_left, ll_right = st.columns([1.15, 1.35])
+            with ll_left:
+                fig_ll = go.Figure(data=go.Heatmap(
+                    z=prob_mat,
+                    x=avail_assets,
+                    y=avail_assets,
+                    text=text_mat,
+                    texttemplate="%{text}",
+                    textfont=dict(size=11, color="#F8FAFC"),
+                    colorscale=[[0.0, "#0D1117"], [0.4, "#1E3A8A"], [0.75, "#0284C7"], [1.0, "#FF3B5C"]],
+                    zmin=0, zmax=100,
+                    showscale=False,
+                    hovertemplate="<b>Leader:</b> %{y}<br><b>Follower:</b> %{x}<br><b>Follow-Through:</b> %{z:.0f}%<extra></extra>"
+                ))
+                fig_ll.update_layout(
+                    template="plotly_dark", paper_bgcolor="#0D1117", plot_bgcolor="#0D1117",
+                    height=310, margin=dict(l=10, r=10, t=28, b=10),
+                    title=dict(text="Leader (Row) → Follower (Col) Contagion % & Lag", font=dict(size=11, color="#94A3B8")),
+                    xaxis=dict(side="top", title=None),
+                    yaxis=dict(autorange="reversed", title=None)
+                )
+                st.plotly_chart(fig_ll, use_container_width=True, config={"displayModeBar": False})
+
+            with ll_right:
+                if alpha_pairs:
+                    alpha_pairs.sort(key=lambda r: r["_sort"], reverse=True)
+                    clean_alpha = [{k: v for k, v in r.items() if k != "_sort"} for r in alpha_pairs[:8]]
+                    st.dataframe(pd.DataFrame(clean_alpha), use_container_width=True, height=310, hide_index=True)
+                else:
+                    st.info("Select 24H, 1W, or ALL to populate multi-shock lead-lag statistics.")
+
+        # --- CROSS-ASSET LEAD-LAG PROPAGATION MATRIX (UNDENIABLE ALPHA ENGINE) ---
+        st.markdown(f'<div class="sec-hdr">Cross-Asset Lead-Lag Causality & Propagation Matrix ({tf_choice} • 1–15m Follow-Through)</div>', unsafe_allow_html=True)
+        assets_order = ["BTC/USD", "SOL/USD", "EUR/USD", "USD/JPY", "XAU/USD"]
+        piv_sr = hist_df.pivot_table(index="timestamp", columns="asset", values="spike_ratio").sort_index().ffill()
+        piv_px = hist_df.pivot_table(index="timestamp", columns="asset", values="price").sort_index().ffill()
+
+        avail_assets = [a for a in assets_order if a in piv_sr.columns]
+        if len(avail_assets) >= 2 and len(piv_sr) >= 20:
+            prob_mat = np.zeros((len(avail_assets), len(avail_assets)))
+            text_mat = [["" for _ in avail_assets] for _ in avail_assets]
+            alpha_pairs = []
+
+            for i, leader in enumerate(avail_assets):
+                s_lead = piv_sr[leader]
+                # Distinct shock onsets (>= 2.0x preceded by < 1.75x, spaced at least 10m apart)
+                raw_onsets = s_lead[(s_lead >= 2.0) & (s_lead.shift(1).fillna(0) < 1.75)].index
+                onsets = []
+                for ts in raw_onsets:
+                    if not onsets or (ts - onsets[-1]).total_seconds() >= 600:
+                        onsets.append(ts)
+
+                for j, follower in enumerate(avail_assets):
+                    if i == j:
+                        prob_mat[i, j] = np.nan
+                        text_mat[i][j] = "—"
+                        continue
+                    if not onsets:
+                        text_mat[i][j] = "0%"
+                        continue
+
+                    s_fol = piv_sr[follower]
+                    p_fol = piv_px[follower]
+                    hits, lags, moves_bps = 0, [], []
+
+                    for t0 in onsets:
+                        win = s_fol[(s_fol.index > t0) & (s_fol.index <= t0 + pd.Timedelta(minutes=15))]
+                        trig = win[win >= 1.75]
+                        if not trig.empty:
+                            hits += 1
+                            t_hit = trig.index[0]
+                            lag_min = max((t_hit - t0).total_seconds() / 60.0, 0.5)
+                            lags.append(lag_min)
+                            p0 = float(p_fol.loc[t0]) if t0 in p_fol.index else np.nan
+                            p_after_win = p_fol[(p_fol.index >= t_hit) & (p_fol.index <= t_hit + pd.Timedelta(minutes=5))]
+                            if pd.notna(p0) and p0 > 0 and not p_after_win.empty:
+                                max_move = float(((p_after_win - p0).abs() / p0 * 10000).max())
+                                moves_bps.append(max_move)
+
+                    rate = (hits / len(onsets)) * 100.0
+                    med_lag = float(np.median(lags)) if lags else 0.0
+                    med_bps = float(np.median(moves_bps)) if moves_bps else 0.0
+                    prob_mat[i, j] = rate
+                    text_mat[i][j] = f"{rate:.0f}%<br>({med_lag:.1f}m)" if hits > 0 else "0%"
+
+                    if len(onsets) >= 2 and hits >= 1:
+                        alpha_pairs.append({
+                            "LEADER DESK (BREAKS 1ST)": leader,
+                            "FOLLOWER DESK (LAGS)": follower,
+                            "LEADER SHOCKS": len(onsets),
+                            "PROPAGATION RATE": f"{rate:.0f}% ({hits}/{len(onsets)})",
+                            "MEDIAN LEAD WINDOW": f"{med_lag:.1f} min",
+                            "FOLLOWER REPRICING": f"{med_bps:.1f} bps",
+                            "_sort": (rate, med_bps)
+                        })
+
+            ll_left, ll_right = st.columns([1.15, 1.35])
+            with ll_left:
+                fig_ll = go.Figure(data=go.Heatmap(
+                    z=prob_mat,
+                    x=avail_assets,
+                    y=avail_assets,
+                    text=text_mat,
+                    texttemplate="%{text}",
+                    textfont=dict(size=11, color="#F8FAFC"),
+                    colorscale=[[0.0, "#0D1117"], [0.4, "#1E3A8A"], [0.75, "#0284C7"], [1.0, "#FF3B5C"]],
+                    zmin=0, zmax=100,
+                    showscale=False,
+                    hovertemplate="<b>Leader:</b> %{y}<br><b>Follower:</b> %{x}<br><b>Follow-Through:</b> %{z:.0f}%<extra></extra>"
+                ))
+                fig_ll.update_layout(
+                    template="plotly_dark", paper_bgcolor="#0D1117", plot_bgcolor="#0D1117",
+                    height=310, margin=dict(l=10, r=10, t=28, b=10),
+                    title=dict(text="Leader (Row) → Follower (Col) Contagion % & Lag", font=dict(size=11, color="#94A3B8")),
+                    xaxis=dict(side="top", title=None),
+                    yaxis=dict(autorange="reversed", title=None)
+                )
+                st.plotly_chart(fig_ll, use_container_width=True, config={"displayModeBar": False})
+
+            with ll_right:
+                if alpha_pairs:
+                    alpha_pairs.sort(key=lambda r: r["_sort"], reverse=True)
+                    clean_alpha = [{k: v for k, v in r.items() if k != "_sort"} for r in alpha_pairs[:8]]
+                    st.dataframe(pd.DataFrame(clean_alpha), use_container_width=True, height=310, hide_index=True)
+                else:
+                    st.info("Select 24H, 1W, or ALL to populate multi-shock lead-lag statistics.")
+
+
 except Exception as e:
     st.error(f"Telemetry Engine Disconnected: ({e})")
 

@@ -103,13 +103,14 @@ def send_telegram_contagion_alert(spiking_list):
         f"Telemetry Desk: http://159.65.32.154:8501"
     )
     global LAST_X_POST_TS
-    ratios = [float(s.split(": ")[1].split("x")[0]) for s in spiking_now]
+    ratios = [float(s.split(": ")[1].split("x")[0]) for s in spiking_list]
     avg_mult = sum(ratios) / len(ratios) if ratios else 0.0
-    is_dramatic = (len(spiking_now) >= 4) or (len(spiking_now) >= 3 and avg_mult >= 2.50)
+    is_dramatic = (len(spiking_list) >= 4) or (len(spiking_list) >= 3 and avg_mult >= 2.50)
     if is_dramatic and (now_ts - LAST_X_POST_TS >= 2700):
         LAST_X_POST_TS = now_ts
-        nyc_stamp = datetime.now(timezone.utc).astimezone().strftime("%I:%M %p")
-        threading.Timer(900.0, post_delayed_x_teaser, args=(list(spiking_now), nyc_stamp)).start()
+        from zoneinfo import ZoneInfo
+        nyc_stamp = datetime.now(ZoneInfo("America/New_York")).strftime("%I:%M %p")
+        threading.Timer(900.0, post_delayed_x_teaser, args=(list(spiking_list), nyc_stamp)).start()
     tg_url = "https://" + "api.telegram.org/bot" + token + "/sendMessage"
     try:
         requests.post(tg_url, json={"chat_id": chat_id, "text": msg}, timeout=4)

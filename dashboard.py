@@ -45,6 +45,19 @@ st.markdown("""
 </div>
 """, unsafe_allow_html=True)
 
+def get_major_threshold(df_asset, mins):
+    if df_asset.empty:
+        return 3.5
+    if mins <= 360:
+        q, floor = 0.985, 3.5
+    elif mins <= 1440:
+        q, floor = 0.994, 4.5
+    else:
+        q, floor = 0.9985, 6.0
+    # Scale floor relative to each asset's median dispersion vs BTC baseline
+    val = float(df_asset["spike_ratio"].quantile(q))
+    return round(max(val, floor if df_asset["asset"].iloc[0] == "BTC/USD" else floor * 0.75), 2)
+
 TIMEFRAMES = {
     "1H (SCALP)": 60,
     "4H (SESSION)": 240,
@@ -76,7 +89,8 @@ try:
         tremor_vol = sub[sub["spike_ratio"] >= p99_thresh]["fwd_ret_bps"].mean()
         calm_vol = sub[sub["spike_ratio"] < 1.5]["fwd_ret_bps"].mean()
         edge_mult = (tremor_vol / calm_vol) if (pd.notna(tremor_vol) and pd.notna(calm_vol) and calm_vol > 0) else 1.45
-        tier1_count = int(((sub["stress_bps"] >= 3.5) | (sub["spike_ratio"] >= 3.5)).sum())
+        maj_thresh = get_major_threshold(sub, TIMEFRAMES[tf_choice])
+        tier1_count = int((sub["spike_ratio"] >= maj_thresh).sum())
 
         spiking_desks = latest_df[latest_df["spike_ratio"] >= 1.75]["asset"].tolist()
         if len(spiking_desks) >= 3:
@@ -97,7 +111,7 @@ try:
                 <div class="intel-sub">{regime_desc}</div>
             </div>
             <div class="intel-box">
-                <div class="intel-label">{focus_asset} Major Tremors (≥3.5)</div>
+                <div class="intel-label">{focus_asset} Major Shocks (≥{maj_thresh:.1f}x)</div>
                 <div class="intel-val">{tier1_count} <span style="font-size:0.78rem; color:#64748B;">BARS</span></div>
                 <div class="intel-sub">High-conviction MM pullbacks in window</div>
             </div>
@@ -174,8 +188,9 @@ try:
             cur_p = float(latest_df[latest_df["asset"] == asset_name]["price"].iloc[0]) if not latest_df[latest_df["asset"] == asset_name].empty else float(pk["price"])
             pk_p = float(pk["price"])
             pct_since = ((cur_p - pk_p) / pk_p * 100.0) if pk_p > 0 else 0.0
-            mod_cnt = int(((a_df["spike_ratio"] >= 1.75) & (a_df["spike_ratio"] < 3.5)).sum())
-            maj_cnt = int((a_df["spike_ratio"] >= 3.5).sum())
+            a_thresh = get_major_threshold(a_df, TIMEFRAMES[tf_choice])
+            mod_cnt = int(((a_df["spike_ratio"] >= 2.0) & (a_df["spike_ratio"] < a_thresh)).sum())
+            maj_cnt = int((a_df["spike_ratio"] >= a_thresh).sum())
             p_str = f"${pk_p:,.4f}" if pk_p < 10 else f"${pk_p:,.2f}"
             ledger_rows.append({
                 "DESK": asset_name,
@@ -183,8 +198,9 @@ try:
                 "PEAK TIME (EST)": pk["timestamp"].strftime("%b %d, %I:%M %p"),
                 "PRICE AT PEAK": p_str,
                 "DRIFT SINCE PEAK": f"{pct_since:+.2f}%",
-                "MICRO TREMORS (1.75-3.5x)": mod_cnt,
-                "MAJOR SHOCKS (≥3.5x)": maj_cnt
+                "SHOCK CUTOFF": f"≥{a_thresh:.1f}x",
+                "ELEVATED (2x-CUTOFF)": mod_cnt,
+                "MAJOR SHOCKS": maj_cnt
             })
         if ledger_rows:
             st.dataframe(pd.DataFrame(ledger_rows), use_container_width=True, hide_index=True)
@@ -276,8 +292,8 @@ try:
                 sub = sub.copy()
                 sub["local_ts"] = sub["timestamp"]
 
-                is_major = (sub["stress_bps"] >= 3.5) | (sub["spike_ratio"] >= 3.5)
-                is_micro = (sub["spike_ratio"] >= 1.75) & (~is_major)
+                is_major = sub["spike_ratio"] >= maj_thresh
+                is_micro = (sub["spike_ratio"] >= 2.0) & (~is_major)
                 bar_colors = np.where(is_major, "#FF3B5C", np.where(is_micro, "#F59E0B", "rgba(148, 163, 184, 0.12)"))
 
                 fig = make_subplots(specs=[[{"secondary_y": True}]])

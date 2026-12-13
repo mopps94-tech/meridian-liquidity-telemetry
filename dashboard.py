@@ -114,6 +114,81 @@ try:
         </div>
         """, unsafe_allow_html=True)
 
+        # --- PRISTINE MICRO & MACRO ACTIONABLE INTELLIGENCE BOARD ---
+        now_est = hist_df["timestamp"].max()
+        micro_df = hist_df[hist_df["timestamp"] >= (now_est - pd.Timedelta(minutes=60))].copy()
+        lead_row = latest_df.sort_values("spike_ratio", ascending=False).iloc[0]
+        micro_spikes = micro_df[(micro_df["stress_bps"] >= 3.5) | (micro_df["spike_ratio"] >= 2.5)]
+
+        if not micro_spikes.empty:
+            last_spk = micro_spikes.sort_values("timestamp").iloc[-1]
+            mins_ago = max(int((now_est - last_spk["timestamp"]).total_seconds() // 60), 0)
+            micro_headline = f"ACTIVE TREMOR TRACE • {last_spk['asset']} hit {last_spk['stress_bps']:.2f} BPS ({last_spk['spike_ratio']:.2f}x) {mins_ago}m ago"
+            micro_action = (
+                f"Lead dispersion currently on <b>{lead_row['asset']}</b> ({lead_row['spike_ratio']:.2f}x). "
+                + ("Spreads are compressing back toward baseline—watch for mean-reversion snap-back off recent sweep lows."
+                   if lead_row["spike_ratio"] < 1.75 else
+                   "Market makers are still widening quotes—avoid market orders and wait for peak spread exhaustion.")
+            )
+            micro_border = "#FF3B5C" if lead_row["spike_ratio"] >= 1.75 else "#F59E0B"
+        else:
+            micro_headline = f"TIGHT EXECUTION WINDOW • Lead Desk: {lead_row['asset']} ({lead_row['spike_ratio']:.2f}x)"
+            micro_action = f"Zero ≥2.5x pullbacks across all 5 desks in the past 60m. Deepest resting liquidity on <b>{latest_df.sort_values('spike_ratio').iloc[0]['asset']}</b>; favorable conditions for low-slippage execution."
+            micro_border = "#10B981"
+
+        crypto_stress = hist_df[hist_df["asset"].isin(["BTC/USD", "SOL/USD"])]["spike_ratio"].quantile(0.95)
+        tradfi_stress = hist_df[hist_df["asset"].isin(["EUR/USD", "USD/JPY", "XAU/USD"])]["spike_ratio"].quantile(0.95)
+        macro_leader = "CRYPTO DESKS (BTC/SOL)" if crypto_stress >= tradfi_stress else "FX & METALS (EUR/JPY/XAU)"
+        peak_all = hist_df.loc[hist_df["stress_bps"].idxmax()]
+        peak_all_ts = peak_all["timestamp"].strftime("%b %d, %I:%M %p EST")
+
+        macro_headline = f"MACRO DRIVER: {macro_leader} • Window Peak: {peak_all['asset']} ({peak_all['stress_bps']:.2f} BPS)"
+        macro_action = (
+            f"P95 tail dispersion sits at <b>{crypto_stress:.2f}x</b> (Crypto) vs. <b>{tradfi_stress:.2f}x</b> (FX/Gold). "
+            f"Maximum institutional uncertainty recorded on <b>{peak_all['asset']}</b> at <b>{peak_all_ts}</b>—use vertical NY 09:30 markers below to align session open sweeps."
+        )
+
+        st.markdown(f"""
+        <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 0.85rem; margin-bottom: 1.15rem;">
+            <div style="background:#0D1117; border:1px solid #1B2230; border-left:3px solid {micro_border}; border-radius:6px; padding:0.95rem 1.1rem;">
+                <div style="font-size:0.65rem; font-weight:700; color:#38BDF8; letter-spacing:0.1em; text-transform:uppercase; margin-bottom:0.3rem;">⚡ MICRO EXECUTION BRIEF (LAST 60M)</div>
+                <div style="font-family:'JetBrains Mono', monospace; font-size:0.86rem; font-weight:600; color:#F8FAFC; margin-bottom:0.35rem;">{micro_headline}</div>
+                <div style="font-size:0.76rem; color:#94A3B8; line-height:1.45;">{micro_action}</div>
+            </div>
+            <div style="background:#0D1117; border:1px solid #1B2230; border-left:3px solid #38BDF8; border-radius:6px; padding:0.95rem 1.1rem;">
+                <div style="font-size:0.65rem; font-weight:700; color:#A855F7; letter-spacing:0.1em; text-transform:uppercase; margin-bottom:0.3rem;">🌐 MACRO CROSS-CLASS BRIEF ({tf_choice})</div>
+                <div style="font-family:'JetBrains Mono', monospace; font-size:0.86rem; font-weight:600; color:#F8FAFC; margin-bottom:0.35rem;">{macro_headline}</div>
+                <div style="font-size:0.76rem; color:#94A3B8; line-height:1.45;">{macro_action}</div>
+            </div>
+        </div>
+        """, unsafe_allow_html=True)
+
+        # --- CROSS-ASSET PEAK & TREMOR LEADERBOARD (INSTANT MULTI-DAY SCAN) ---
+        st.markdown(f'<div class="sec-hdr">Cross-Asset Peak Shock & Tremor Ledger ({tf_choice} • NYC Time)</div>', unsafe_allow_html=True)
+        ledger_rows = []
+        for asset_name in ["BTC/USD", "SOL/USD", "EUR/USD", "USD/JPY", "XAU/USD"]:
+            a_df = hist_df[hist_df["asset"] == asset_name]
+            if a_df.empty:
+                continue
+            pk = a_df.loc[a_df["stress_bps"].idxmax()]
+            cur_p = float(latest_df[latest_df["asset"] == asset_name]["price"].iloc[0]) if not latest_df[latest_df["asset"] == asset_name].empty else float(pk["price"])
+            pk_p = float(pk["price"])
+            pct_since = ((cur_p - pk_p) / pk_p * 100.0) if pk_p > 0 else 0.0
+            mod_cnt = int(((a_df["spike_ratio"] >= 1.75) & (a_df["spike_ratio"] < 3.5)).sum())
+            maj_cnt = int((a_df["spike_ratio"] >= 3.5).sum())
+            p_str = f"${pk_p:,.4f}" if pk_p < 10 else f"${pk_p:,.2f}"
+            ledger_rows.append({
+                "DESK": asset_name,
+                "PEAK SPREAD": f"{pk['stress_bps']:.2f} BPS ({pk['spike_ratio']:.2f}x)",
+                "PEAK TIME (EST)": pk["timestamp"].strftime("%b %d, %I:%M %p"),
+                "PRICE AT PEAK": p_str,
+                "DRIFT SINCE PEAK": f"{pct_since:+.2f}%",
+                "MICRO TREMORS (1.75-3.5x)": mod_cnt,
+                "MAJOR SHOCKS (≥3.5x)": maj_cnt
+            })
+        if ledger_rows:
+            st.dataframe(pd.DataFrame(ledger_rows), use_container_width=True, hide_index=True)
+
         st.markdown('<div class="sec-hdr">Live Cross-Asset Order-Book Matrix</div>', unsafe_allow_html=True)
         cols = st.columns(len(latest_df))
         for idx, row in latest_df.iterrows():
@@ -201,8 +276,9 @@ try:
                 sub = sub.copy()
                 sub["local_ts"] = sub["timestamp"]
 
-                is_spike = (sub["stress_bps"] >= 3.5) | (sub["spike_ratio"] >= 3.5)
-                bar_colors = np.where(is_spike, "#FF3B5C", "rgba(148, 163, 184, 0.14)")
+                is_major = (sub["stress_bps"] >= 3.5) | (sub["spike_ratio"] >= 3.5)
+                is_micro = (sub["spike_ratio"] >= 1.75) & (~is_major)
+                bar_colors = np.where(is_major, "#FF3B5C", np.where(is_micro, "#F59E0B", "rgba(148, 163, 184, 0.12)"))
 
                 fig = make_subplots(specs=[[{"secondary_y": True}]])
                 fig.add_trace(

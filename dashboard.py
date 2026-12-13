@@ -58,6 +58,44 @@ def get_major_threshold(df_asset, mins):
     val = float(df_asset["spike_ratio"].quantile(q))
     return round(max(val, floor if df_asset["asset"].iloc[0] == "BTC/USD" else floor * 0.75), 2)
 
+# --- PAYING MEMBER ACCESS GATE (ONE-TAP ?key= OR MANUAL KEY ENTRY) ---
+qp_key = st.query_params.get("key", "")
+if "auth_key" not in st.session_state:
+    st.session_state["auth_key"] = qp_key
+
+def check_member_key(k):
+    if not k:
+        return False
+    try:
+        r = requests.get(f"{API_BASE}/v1/latest", headers={"X-API-Key": k.strip()}, timeout=3)
+        return r.status_code == 200
+    except Exception:
+        return False
+
+if not check_member_key(st.session_state["auth_key"]):
+    st.markdown("""
+    <div style="max-width:480px; margin:2.5rem auto; background:#0D1117; border:1px solid #1B2230; border-top:3px solid #38BDF8; border-radius:8px; padding:1.75rem;">
+        <div style="font-size:0.7rem; font-weight:700; color:#38BDF8; letter-spacing:0.12em; text-transform:uppercase; margin-bottom:0.4rem;">RESTRICTED INSTITUTIONAL TERMINAL</div>
+        <div style="font-size:1.15rem; font-weight:600; color:#F8FAFC; margin-bottom:0.6rem;">Subscriber Access Key Required</div>
+        <div style="font-size:0.8rem; color:#94A3B8; line-height:1.5; margin-bottom:1.1rem;">
+            Enter your personal <b>mrd_live_...</b> access key issued by <b>@meridian_seismic_bot</b> after checkout, or use your one-tap welcome link.
+        </div>
+    </div>
+    """, unsafe_allow_html=True)
+    col_l, col_m, col_r = st.columns([1, 1.4, 1])
+    with col_m:
+        entered = st.text_input("Access Key", type="password", placeholder="mrd_live_...", label_visibility="collapsed")
+        if st.button("Unlock Terminal", use_container_width=True, type="primary"):
+            if check_member_key(entered):
+                st.session_state["auth_key"] = entered.strip()
+                st.rerun()
+            else:
+                st.error("Invalid or inactive subscription key.")
+        st.markdown('<div style="text-align:center; margin-top:0.85rem; font-size:0.78rem; color:#64748B;">Need access? Start <a href="https://t.me" target="_blank" style="color:#38BDF8; text-decoration:none;">@meridian_seismic_bot</a> on Telegram for instant checkout.</div>', unsafe_allow_html=True)
+    st.stop()
+
+HEADERS = {"X-API-Key": st.session_state["auth_key"]}
+
 TIMEFRAMES = {
     "1H (SCALP)": 60,
     "4H (SESSION)": 240,

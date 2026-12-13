@@ -1,21 +1,62 @@
+import hashlib
+import hmac
+import json
+import os
+import secrets
 import sqlite3
+import threading
+import time
+import urllib.parse
 from datetime import datetime, timedelta, timezone
 from typing import Optional
-from fastapi import FastAPI, Header, HTTPException, Query
+import requests
+from fastapi import FastAPI, Header, HTTPException, Query, Request
+
+if os.path.exists(".env"):
+    with open(".env") as f:
+        for line in f:
+            if "=" in line and not line.startswith("#"):
+                k, v = line.strip().split("=", 1)
+                os.environ[k] = v
 
 DB_PATH = "pyth_stress.db"
-VALID_API_KEYS = {"dev-key-123", "founder-master-key"}
+MASTER_API_KEYS = {"dev-key-123", "founder-master-key"}
 
-app = FastAPI(title="Meridian Institutional Liquidity & Seismic Telemetry API", version="2.0.0")
+app = FastAPI(title="Meridian Institutional Liquidity & Seismic Telemetry API", version="2.1.0")
 
 def get_db():
     conn = sqlite3.connect(DB_PATH, timeout=10)
     conn.row_factory = sqlite3.Row
     return conn
 
+def init_subscribers_table():
+    with get_db() as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS subscribers (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                email TEXT,
+                telegram_user_id TEXT,
+                stripe_customer_id TEXT,
+                stripe_subscription_id TEXT UNIQUE,
+                api_key TEXT UNIQUE NOT NULL,
+                status TEXT NOT NULL DEFAULT 'active',
+                created_at TEXT NOT NULL
+            )
+        """)
+
+init_subscribers_table()
+
 def verify_key(x_api_key: Optional[str]):
-    if not x_api_key or x_api_key not in VALID_API_KEYS:
-        raise HTTPException(status_code=401, detail="Invalid or missing X-API-Key")
+    if not x_api_key:
+        raise HTTPException(status_code=401, detail="Missing X-API-Key")
+    if x_api_key in MASTER_API_KEYS:
+        return
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT status FROM subscribers WHERE api_key = ?", (x_api_key,)
+        ).fetchone()
+    if not row or row["status"] != "active":
+        raise HTTPException(status_code=401, detail="Invalid or inactive X-API-Key")
 
 @app.get("/health")
 def health():
@@ -96,55 +137,67 @@ def history(minutes: int = Query(1440, ge=5, le=525600), x_api_key: Optional[str
             ).fetchall()
     return {"minutes": minutes, "ticks": [dict(r) for r in rows]}
 
-
-import hmac
-import hashlib
-import json
-import os
-import threading
-import time
-import urllib.parse
-import requests
-from fastapi import Request
-
-if os.path.exists(".env"):
-    with open(".env") as f:
-        for line in f:
-            if "=" in line and not line.startswith("#"):
-                k, v = line.strip().split("=", 1)
-                os.environ[k] = v
-
 @app.post("/v1/stripe/webhook")
 async def stripe_webhook(request: Request):
     payload = await request.body()
     sig_header = request.headers.get("stripe-signature", "")
     secret = os.getenv("STRIPE_WEBHOOK_SECRET", "")
-    if secret and sig_header:
-        parts = dict(item.split("=", 1) for item in sig_header.split(",") if "=" in item)
-        ts, v1 = parts.get("t", ""), parts.get("v1", "")
-        signed = f"{ts}.{payload.decode('utf-8')}"
-        expected = hmac.new(secret.encode("utf-8"), signed.encode("utf-8"), hashlib.sha256).hexdigest()
-        if not hmac.compare_digest(expected, v1):
-            raise HTTPException(status_code=400, detail="Invalid Stripe signature")
+    if not secret or not sig_header:
+        raise HTTPException(status_code=400, detail="Missing Stripe webhook signature")
+
+    parts = dict(item.split("=", 1) for item in sig_header.split(",") if "=" in item)
+    ts, v1 = parts.get("t", ""), parts.get("v1", "")
+    signed = f"{ts}.{payload.decode('utf-8')}"
+    expected = hmac.new(secret.encode("utf-8"), signed.encode("utf-8"), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected, v1):
+        raise HTTPException(status_code=400, detail="Invalid Stripe signature")
 
     event = json.loads(payload)
-    if event.get("type") == "checkout.session.completed":
+    etype = event.get("type", "")
+    tg_token = os.getenv("TELEGRAM_BOT_TOKEN", "")
+    channel_id = os.getenv("TELEGRAM_CHAT_ID", "")
+    base = urllib.parse.urlunparse(("https", "api.telegram.org", f"/bot{tg_token}", "", "", "")) if tg_token else ""
+
+    if etype == "checkout.session.completed":
         session = event["data"]["object"]
-        tg_user_id = session.get("client_reference_id")
-        tg_token = os.getenv("TELEGRAM_BOT_TOKEN", "")
-        channel_id = os.getenv("TELEGRAM_CHAT_ID", "")
-        if tg_user_id and tg_token and channel_id:
-            base = urllib.parse.urlunparse(("https", "api.telegram.org", f"/bot{tg_token}", "", "", ""))
+        tg_user_id = str(session.get("client_reference_id") or "")
+        email = (session.get("customer_details") or {}).get("email", "")
+        cust_id = str(session.get("customer") or "")
+        sub_id = str(session.get("subscription") or session.get("id") or "")
+        new_api_key = "mrd_live_" + secrets.token_urlsafe(24)
+        now_iso = datetime.now(timezone.utc).isoformat()
+
+        with get_db() as conn:
+            conn.execute("""
+                INSERT INTO subscribers (email, telegram_user_id, stripe_customer_id, stripe_subscription_id, api_key, status, created_at)
+                VALUES (?, ?, ?, ?, ?, 'active', ?)
+                ON CONFLICT(stripe_subscription_id) DO UPDATE SET status='active', api_key=excluded.api_key
+            """, (email, tg_user_id, cust_id, sub_id, new_api_key, now_iso))
+
+        if tg_user_id and base and channel_id:
             link_resp = requests.post(f"{base}/createChatInviteLink", json={"chat_id": channel_id, "member_limit": 1}, timeout=5).json()
             invite_url = link_resp.get("result", {}).get("invite_link", "")
             dash_url = urllib.parse.urlunparse(("https", "159-65-32-154.sslip.io", "", "", "", ""))
-            if invite_url:
-                msg = (
-                    f"Payment confirmed. Welcome to MERIDIAN Institutional Contagion Desk.\n\n"
-                    f"Your single-use private channel invite link:\n{invite_url}\n\n"
-                    f"Live Telemetry Dashboard: {dash_url}"
-                )
-                requests.post(f"{base}/sendMessage", json={"chat_id": tg_user_id, "text": msg}, timeout=5)
+            msg = (
+                f"Payment confirmed. Welcome to MERIDIAN Institutional Liquidity Intelligence.\n\n"
+                f"1. Private VIP Alert Channel (single-use link):\n{invite_url}\n\n"
+                f"2. Live Telemetry Terminal:\n{dash_url}\n\n"
+                f"3. Your Personal REST API Key (X-API-Key):\n{new_api_key}"
+            )
+            requests.post(f"{base}/sendMessage", json={"chat_id": tg_user_id, "text": msg}, timeout=5)
+
+    elif etype in ("customer.subscription.deleted", "invoice.payment_failed"):
+        sub_obj = event["data"]["object"]
+        sub_id = str(sub_obj.get("subscription") or sub_obj.get("id") or "")
+        if sub_id:
+            with get_db() as conn:
+                row = conn.execute("SELECT telegram_user_id FROM subscribers WHERE stripe_subscription_id = ?", (sub_id,)).fetchone()
+                conn.execute("UPDATE subscribers SET status = 'canceled' WHERE stripe_subscription_id = ?", (sub_id,))
+            if row and row["telegram_user_id"] and base and channel_id:
+                uid = int(row["telegram_user_id"])
+                requests.post(f"{base}/banChatMember", json={"chat_id": channel_id, "user_id": uid}, timeout=5)
+                requests.post(f"{base}/unbanChatMember", json={"chat_id": channel_id, "user_id": uid, "only_if_banned": True}, timeout=5)
+
     return {"received": True}
 
 def telegram_onboarding_loop():
@@ -166,7 +219,7 @@ def telegram_onboarding_loop():
                         welcome = (
                             f"MERIDIAN // INSTITUTIONAL LIQUIDITY TELEMETRY\n\n"
                             f"Receive real-time lock-screen alerts whenever institutional market makers pull liquidity across BTC, SOL, EUR, JPY, and Gold.\n\n"
-                            f"Subscribe ($49/mo) for instant VIP channel access:\n{checkout_url}"
+                            f"Subscribe ($49/mo) for instant VIP channel & API access:\n{checkout_url}"
                         )
                         requests.post(f"{base}/sendMessage", json={"chat_id": user_id, "text": welcome}, timeout=5)
             except Exception:

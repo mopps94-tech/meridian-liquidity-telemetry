@@ -65,14 +65,14 @@ def post_delayed_x_teaser(spiking_list, nyc_stamp):
             print(f"[X Token Refresh Failed] {t_resp}")
             return
 
-        clean_assets = ", ".join([s.split(":")[0] for s in spiking_list])
-        bot_link = urllib.parse.urlunparse(("https", "t.me", "/meridian_seismic_bot", "", "start=vip", ""))
+        desk_lines = "\n".join([f"• {s.replace(':', ' —', 1)}" for s in spiking_list[:5]])
+        term_link = urllib.parse.urlunparse(("https", "meridianliquidity.com", "", "", "", ""))
         tweet_text = (
-            f"SEISMIC TELEMETRY ({nyc_stamp} EST)\n\n"
-            f"15m ago, market makers pulled liquidity across {len(spiking_list)} desks: {clean_assets}.\n"
-            f"VIP alerts fired live before repricing.\n\n"
-            f"Live desk: {bot_link}"
-        )[:275]
+            f"MERIDIAN SEISMIC TRACE // {nyc_stamp} EST\n"
+            f"Cross-desk liquidity withdrawal ({len(spiking_list)}/5 desks):\n\n"
+            f"{desk_lines}\n\n"
+            f"Live terminal (no login wall): {term_link}"
+        )[:278]
         post_url = urllib.parse.urlunparse(("https", "api." + "x.com", "/2/tweets", "", "", ""))
         p_resp = requests.post(
             post_url,

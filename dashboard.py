@@ -405,7 +405,7 @@ try:
                 max_bps = float(sub["stress_bps"].max()) if not sub.empty else 1.0
                 fig.update_layout(
                     template="plotly_dark", paper_bgcolor="#0D1117", plot_bgcolor="#0D1117",
-                    height=560 if full_chart else 430, bargap=0.08, dragmode="pan",
+                    height=560 if is_fs else 430, bargap=0.08, dragmode="pan",
                     margin=dict(l=10, r=42, t=38, b=12),
                     legend=dict(orientation="h", y=1.13, x=0, font=dict(size=10)),
                     xaxis=dict(

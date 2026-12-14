@@ -145,7 +145,7 @@ else:
                     st.rerun()
             else:
                 st.markdown("**Unlock Full Multi-Week Archive & Live 5s Stream**")
-                st.caption("Public mode includes live 1H–24H telemetry. Enter your `mrd_live_...` key for 1W/1M/ALL archives & API access.")
+                st.caption("Public mode includes up to 1W (7 days) of live telemetry. Enter your `mrd_live_...` key for 1M/ALL deep archives & API access.")
                 entered = st.text_input("Key", type="password", placeholder="mrd_live_...", label_visibility="collapsed")
                 if st.button("Activate Key", use_container_width=True, type="primary"):
                     if check_member_key(entered):
@@ -155,9 +155,9 @@ else:
                         st.error("Invalid subscription key.")
                 st.markdown("[Get instant key via @meridian_seismic_bot →](https://t.me)")
 
-if not is_vip and tf_choice in ["ALL (FULL ARCHIVE)", "1W (WEEKLY REGIME)", "1M (MONTHLY REGIME)"]:
-    st.info("INSTITUTIONAL PRO ARCHIVE: 1W, 1M, and Full Historical Replay require an active mrd_live_... key. Displaying live 24H FULL CYCLE feed—select PRO ACCESS above to unlock full archive.")
-    tf_choice = "24H (FULL CYCLE)"
+if not is_vip and tf_choice in ["ALL (FULL ARCHIVE)", "1M (MONTHLY REGIME)"]:
+    st.info("INSTITUTIONAL PRO ARCHIVE: 1M and Full Historical Replay require an active mrd_live_... key. Displaying live 1W (WEEKLY REGIME) feed—select PRO ACCESS above to unlock full multi-month history.")
+    tf_choice = "1W (WEEKLY REGIME)"
 if not is_vip and auto_refresh:
     st.toast("5s Live Stream requires an active Pro Access key.")
     auto_refresh = False

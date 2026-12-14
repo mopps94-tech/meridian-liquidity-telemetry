@@ -24,7 +24,31 @@ st.markdown("""
     .logo-tag { font-size: 0.7rem; color: #64748B; letter-spacing: 0.06em; text-transform: uppercase; margin-top: 2px; }
     .status-badge { font-family: 'JetBrains Mono', monospace; font-size: 0.7rem; color: #10B981; background: rgba(16,185,129,0.08); border: 1px solid rgba(16,185,129,0.25); padding: 0.3rem 0.75rem; border-radius: 4px; }
     .intel-grid { display: grid; grid-template-columns: 2.2fr 1fr 1fr 1fr; gap: 0.85rem; margin-bottom: 1.15rem; }
-    @media (max-width: 900px) { .intel-grid { grid-template-columns: 1fr 1fr; } }
+    .brief-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.85rem; margin-bottom: 1.15rem; }
+    .desk-spacer { height: 1.65rem; }
+    [data-testid="stPopover"] > button {
+        background-color: #0D1117 !important;
+        color: #38BDF8 !important;
+        border: 1px solid #1E293B !important;
+        font-family: 'JetBrains Mono', monospace !important;
+        font-size: 0.78rem !important;
+        font-weight: 600 !important;
+        letter-spacing: 0.06em !important;
+    }
+    [data-testid="stPopover"] > button:hover {
+        border-color: #38BDF8 !important;
+        background-color: #111827 !important;
+    }
+    @media (max-width: 768px) {
+        .block-container { padding-left: 0.75rem !important; padding-right: 0.75rem !important; padding-top: 0.75rem !important; }
+        .nav-bar { flex-direction: column; align-items: flex-start; gap: 0.55rem; }
+        .logo-text { font-size: 1.02rem; letter-spacing: 0.08em; }
+        .intel-grid { grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+        .intel-box { padding: 0.75rem 0.85rem; }
+        .intel-val { font-size: 1.02rem; }
+        .brief-grid { grid-template-columns: 1fr; gap: 0.65rem; }
+        .desk-spacer { display: none !important; }
+    }
     .intel-box { background: #0D1117; border: 1px solid #1B2230; border-radius: 6px; padding: 0.9rem 1.05rem; }
     .intel-label { font-size: 0.66rem; font-weight: 600; color: #64748B; letter-spacing: 0.09em; text-transform: uppercase; margin-bottom: 0.3rem; }
     .intel-val { font-family: 'JetBrains Mono', monospace; font-size: 1.3rem; font-weight: 600; color: #F8FAFC; }
@@ -108,10 +132,10 @@ else:
     tf_choice = c1.selectbox("Analysis Window", list(TIMEFRAMES.keys()), index=1)
     focus_asset = c2.selectbox("Benchmark Desk", ["BTC/USD", "SOL/USD", "EUR/USD", "USD/JPY", "XAU/USD"])
     with c3:
-        st.markdown("<div style='height:1.65rem;'></div>", unsafe_allow_html=True)
+        st.markdown("<div class='desk-spacer'></div>", unsafe_allow_html=True)
         auto_refresh = st.toggle("LIVE STREAM (5S)", value=False)
     with c5:
-        st.markdown("<div style='height:1.65rem;'></div>", unsafe_allow_html=True)
+        st.markdown("<div class='desk-spacer'></div>", unsafe_allow_html=True)
         pop_label = "PRO ACCESS: ACTIVE" if is_vip else "PRO ACCESS"
         with st.popover(pop_label, use_container_width=True):
             if is_vip:
@@ -230,7 +254,7 @@ try:
             )
 
             st.markdown(f"""
-            <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 0.85rem; margin-bottom: 1.15rem;">
+            <div class="brief-grid">
                 <div style="background:#0D1117; border:1px solid #1B2230; border-left:3px solid {micro_border}; border-radius:6px; padding:0.95rem 1.1rem;">
                     <div style="font-size:0.65rem; font-weight:700; color:#38BDF8; letter-spacing:0.1em; text-transform:uppercase; margin-bottom:0.3rem;">MICRO EXECUTION BRIEF // LAST 60M</div>
                     <div style="font-family:'JetBrains Mono', monospace; font-size:0.86rem; font-weight:600; color:#F8FAFC; margin-bottom:0.35rem;">{micro_headline}</div>

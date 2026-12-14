@@ -96,26 +96,20 @@ if st.session_state["chart_only_mode"]:
         .block-container { padding-top: 0.45rem !important; padding-left: 1.1rem !important; padding-right: 1.1rem !important; max-width: 100% !important; }
     </style>
     """, unsafe_allow_html=True)
-    fs1, fs2, fs3, fs4 = st.columns([1.1, 1.2, 1.2, 0.8])
+    fs1, fs2, fs3 = st.columns([1.0, 1.3, 1.3])
     if fs1.button("← Exit Full-Screen", type="primary", use_container_width=True):
         st.session_state["chart_only_mode"] = False
         st.rerun()
     tf_choice = fs2.selectbox("Window", list(TIMEFRAMES.keys()), index=1, label_visibility="collapsed")
     focus_asset = fs3.selectbox("Desk", ["BTC/USD", "SOL/USD", "EUR/USD", "USD/JPY", "XAU/USD"], label_visibility="collapsed")
-    if fs4.button("🔄 Refresh", use_container_width=True):
-        st.rerun()
     auto_refresh = False
 else:
-    c1, c2, c3, c4, c5 = st.columns([1.25, 1.15, 0.85, 0.65, 0.75])
+    c1, c2, c3, c5 = st.columns([1.35, 1.25, 0.85, 0.80])
     tf_choice = c1.selectbox("Analysis Window", list(TIMEFRAMES.keys()), index=1)
     focus_asset = c2.selectbox("Benchmark Desk", ["BTC/USD", "SOL/USD", "EUR/USD", "USD/JPY", "XAU/USD"])
     with c3:
         st.markdown("<div style='height:1.65rem;'></div>", unsafe_allow_html=True)
         auto_refresh = st.toggle("⚡ Live (5s)", value=False)
-    with c4:
-        st.markdown("<div style='height:1.65rem;'></div>", unsafe_allow_html=True)
-        if st.button("🔄 Refresh", use_container_width=True):
-            st.rerun()
     with c5:
         st.markdown("<div style='height:1.65rem;'></div>", unsafe_allow_html=True)
         pop_label = "✅ VIP Active" if is_vip else "🔑 VIP Pro"

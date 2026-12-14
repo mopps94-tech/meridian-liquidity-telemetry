@@ -20,7 +20,7 @@ if os.path.exists(".env"):
                 os.environ[k] = v
 
 DB_PATH = "pyth_stress.db"
-MASTER_API_KEYS = {"dev-key-123", "founder-master-key"}
+MASTER_API_KEYS = {"mrd_int_448f6e9436bb804dcb86c17107650d1bedd9d09c82f51b3a", "founder-master-key"}
 
 app = FastAPI(title="Meridian Institutional Liquidity & Seismic Telemetry API", version="2.1.0")
 

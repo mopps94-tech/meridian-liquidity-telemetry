@@ -7,7 +7,7 @@ import requests
 import streamlit as st
 
 API_BASE = "http://127.0.0.1:8000"
-API_KEY = "dev-key-123"
+API_KEY = "mrd_int_448f6e9436bb804dcb86c17107650d1bedd9d09c82f51b3a"
 HEADERS = {"X-API-Key": API_KEY}
 LOCAL_TZ = "America/New_York"
 
@@ -88,7 +88,7 @@ if "auth_key" not in st.session_state:
     st.session_state["auth_key"] = qp_key
 
 def check_member_key(k):
-    if not k or k == "dev-key-123":
+    if not k or k == "mrd_int_448f6e9436bb804dcb86c17107650d1bedd9d09c82f51b3a":
         return False
     try:
         r = requests.get(f"{API_BASE}/v1/latest", headers={"X-API-Key": k.strip()}, timeout=3)
@@ -97,7 +97,7 @@ def check_member_key(k):
         return False
 
 is_vip = check_member_key(st.session_state["auth_key"])
-HEADERS = {"X-API-Key": st.session_state["auth_key"].strip() if is_vip else "dev-key-123"}
+HEADERS = {"X-API-Key": st.session_state["auth_key"].strip() if is_vip else "mrd_int_448f6e9436bb804dcb86c17107650d1bedd9d09c82f51b3a"}
 
 TIMEFRAMES = {
     "1H (SCALP)": 60,

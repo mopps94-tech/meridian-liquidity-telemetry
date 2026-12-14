@@ -129,7 +129,7 @@ if st.session_state["chart_only_mode"]:
     auto_refresh = False
 else:
     c1, c2, c3, c5 = st.columns([1.35, 1.25, 0.85, 0.80])
-    tf_choice = c1.selectbox("Analysis Window", list(TIMEFRAMES.keys()), index=1)
+    tf_choice = c1.selectbox("Analysis Window", list(TIMEFRAMES.keys()), index=6)
     focus_asset = c2.selectbox("Benchmark Desk", ["BTC/USD", "SOL/USD", "EUR/USD", "USD/JPY", "XAU/USD"])
     with c3:
         st.markdown("<div class='desk-spacer'></div>", unsafe_allow_html=True)

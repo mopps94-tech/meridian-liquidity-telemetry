@@ -177,7 +177,7 @@ async def stripe_webhook(request: Request):
         if tg_user_id and base and channel_id:
             link_resp = requests.post(f"{base}/createChatInviteLink", json={"chat_id": channel_id, "member_limit": 1}, timeout=5).json()
             invite_url = link_resp.get("result", {}).get("invite_link", "")
-            dash_url = urllib.parse.urlunparse(("https", "159-65-32-154.sslip.io", "", "", "", ""))
+            dash_url = urllib.parse.urlunparse(("https", "meridianliquidity.com", "", "", "", ""))
             magic_dash = f"{dash_url}/?key={new_api_key}"
             msg = (
                 f"Payment confirmed. Welcome to MERIDIAN Institutional Liquidity Intelligence.\n\n"

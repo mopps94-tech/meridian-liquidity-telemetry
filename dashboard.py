@@ -58,13 +58,13 @@ def get_major_threshold(df_asset, mins):
     val = float(df_asset["spike_ratio"].quantile(q))
     return round(max(val, floor if df_asset["asset"].iloc[0] == "BTC/USD" else floor * 0.75), 2)
 
-# --- PAYING MEMBER ACCESS GATE (ONE-TAP ?key= OR MANUAL KEY ENTRY) ---
+# --- ZERO-FRICTION PUBLIC ACCESS + OPTIONAL VIP SUBSCRIBER UNLOCK ---
 qp_key = st.query_params.get("key", "")
 if "auth_key" not in st.session_state:
     st.session_state["auth_key"] = qp_key
 
 def check_member_key(k):
-    if not k:
+    if not k or k == "dev-key-123":
         return False
     try:
         r = requests.get(f"{API_BASE}/v1/latest", headers={"X-API-Key": k.strip()}, timeout=3)
@@ -72,29 +72,8 @@ def check_member_key(k):
     except Exception:
         return False
 
-if not check_member_key(st.session_state["auth_key"]):
-    st.markdown("""
-    <div style="max-width:480px; margin:2.5rem auto; background:#0D1117; border:1px solid #1B2230; border-top:3px solid #38BDF8; border-radius:8px; padding:1.75rem;">
-        <div style="font-size:0.7rem; font-weight:700; color:#38BDF8; letter-spacing:0.12em; text-transform:uppercase; margin-bottom:0.4rem;">RESTRICTED INSTITUTIONAL TERMINAL</div>
-        <div style="font-size:1.15rem; font-weight:600; color:#F8FAFC; margin-bottom:0.6rem;">Subscriber Access Key Required</div>
-        <div style="font-size:0.8rem; color:#94A3B8; line-height:1.5; margin-bottom:1.1rem;">
-            Enter your personal <b>mrd_live_...</b> access key issued by <b>@meridian_seismic_bot</b> after checkout, or use your one-tap welcome link.
-        </div>
-    </div>
-    """, unsafe_allow_html=True)
-    col_l, col_m, col_r = st.columns([1, 1.4, 1])
-    with col_m:
-        entered = st.text_input("Access Key", type="password", placeholder="mrd_live_...", label_visibility="collapsed")
-        if st.button("Unlock Terminal", use_container_width=True, type="primary"):
-            if check_member_key(entered):
-                st.session_state["auth_key"] = entered.strip()
-                st.rerun()
-            else:
-                st.error("Invalid or inactive subscription key.")
-        st.markdown('<div style="text-align:center; margin-top:0.85rem; font-size:0.78rem; color:#64748B;">Need access? Start <a href="https://t.me" target="_blank" style="color:#38BDF8; text-decoration:none;">@meridian_seismic_bot</a> on Telegram for instant checkout.</div>', unsafe_allow_html=True)
-    st.stop()
-
-HEADERS = {"X-API-Key": st.session_state["auth_key"]}
+is_vip = check_member_key(st.session_state["auth_key"])
+HEADERS = {"X-API-Key": st.session_state["auth_key"].strip() if is_vip else "dev-key-123"}
 
 TIMEFRAMES = {
     "1H (SCALP)": 60,
@@ -110,13 +89,60 @@ TIMEFRAMES = {
 if "chart_only_mode" not in st.session_state:
     st.session_state["chart_only_mode"] = False
 
-c1, c2, c3 = st.columns([1.2, 1.2, 0.9])
-tf_choice = c1.selectbox("Analysis Window", list(TIMEFRAMES.keys()), index=1)
-focus_asset = c2.selectbox("Benchmark Desk", ["BTC/USD", "SOL/USD", "EUR/USD", "USD/JPY", "XAU/USD"])
-auto_refresh = c3.toggle("⚡ Auto-Stream (5s)", value=False)
-if not auto_refresh:
-    if st.button("🔄 Refresh Telemetry Now", use_container_width=True):
+if st.session_state["chart_only_mode"]:
+    st.markdown("""
+    <style>
+        .nav-bar { display: none !important; }
+        .block-container { padding-top: 0.45rem !important; padding-left: 1.1rem !important; padding-right: 1.1rem !important; max-width: 100% !important; }
+    </style>
+    """, unsafe_allow_html=True)
+    fs1, fs2, fs3, fs4 = st.columns([1.1, 1.2, 1.2, 0.8])
+    if fs1.button("← Exit Full-Screen", type="primary", use_container_width=True):
+        st.session_state["chart_only_mode"] = False
         st.rerun()
+    tf_choice = fs2.selectbox("Window", list(TIMEFRAMES.keys()), index=1, label_visibility="collapsed")
+    focus_asset = fs3.selectbox("Desk", ["BTC/USD", "SOL/USD", "EUR/USD", "USD/JPY", "XAU/USD"], label_visibility="collapsed")
+    if fs4.button("🔄 Refresh", use_container_width=True):
+        st.rerun()
+    auto_refresh = False
+else:
+    c1, c2, c3, c4, c5 = st.columns([1.25, 1.15, 0.85, 0.65, 0.75])
+    tf_choice = c1.selectbox("Analysis Window", list(TIMEFRAMES.keys()), index=1)
+    focus_asset = c2.selectbox("Benchmark Desk", ["BTC/USD", "SOL/USD", "EUR/USD", "USD/JPY", "XAU/USD"])
+    with c3:
+        st.markdown("<div style='height:1.65rem;'></div>", unsafe_allow_html=True)
+        auto_refresh = st.toggle("⚡ Live (5s)", value=False)
+    with c4:
+        st.markdown("<div style='height:1.65rem;'></div>", unsafe_allow_html=True)
+        if st.button("🔄 Refresh", use_container_width=True):
+            st.rerun()
+    with c5:
+        st.markdown("<div style='height:1.65rem;'></div>", unsafe_allow_html=True)
+        pop_label = "✅ VIP Active" if is_vip else "🔑 VIP Pro"
+        with st.popover(pop_label, use_container_width=True):
+            if is_vip:
+                st.success("Institutional Pro Access Active (Full Archive + Sub-Second Stream).")
+                if st.button("Lock / Sign Out", use_container_width=True):
+                    st.session_state["auth_key"] = ""
+                    st.rerun()
+            else:
+                st.markdown("**Unlock Full Multi-Week Archive & Live 5s Stream**")
+                st.caption("Public mode includes live 1H–24H telemetry. Enter your `mrd_live_...` key for 1W/1M/ALL archives & API access.")
+                entered = st.text_input("Key", type="password", placeholder="mrd_live_...", label_visibility="collapsed")
+                if st.button("Activate Key", use_container_width=True, type="primary"):
+                    if check_member_key(entered):
+                        st.session_state["auth_key"] = entered.strip()
+                        st.rerun()
+                    else:
+                        st.error("Invalid subscription key.")
+                st.markdown("[Get instant key via @meridian_seismic_bot →](https://t.me)")
+
+if not is_vip and tf_choice in ["ALL (FULL ARCHIVE)", "1W (WEEKLY REGIME)", "1M (MONTHLY REGIME)"]:
+    st.info("🔒 **Institutional Pro Archive:** 1W, 1M, and Full Historical Replay require a `mrd_live_...` key. Switching view to **24H (FULL CYCLE)** live feed—click **🔑 VIP Pro** above to unlock full history.")
+    tf_choice = "24H (FULL CYCLE)"
+if not is_vip and auto_refresh:
+    st.toast("⚡ 5s Auto-Stream is a VIP Pro feature—use 🔄 Refresh or unlock via 🔑 VIP Pro.")
+    auto_refresh = False
 
 try:
     health = requests.get(f"{API_BASE}/health", timeout=3).json()
@@ -139,18 +165,16 @@ try:
         spiking_desks = latest_df[latest_df["spike_ratio"] >= 1.75]["asset"].tolist()
         if len(spiking_desks) >= 3:
             regime_title, regime_col = "SEISMIC LIQUIDITY SHOCK", "#FF3B5C"
-            regime_desc = f"Active quote withdrawal across {', '.join(spiking_desks)}. High risk of imminent price repricing."
+            regime_desc = f"ACTION: Market makers pulling quotes on {', '.join(spiking_desks)}. Pause market orders—expect sharp repricing."
         elif len(spiking_desks) >= 1:
             regime_title, regime_col = "LOCALIZED QUOTE WIDENING", "#F59E0B"
-            regime_desc = f"Elevated spread dispersion detected on {', '.join(spiking_desks)}. Monitoring for cross-desk contagion."
+            regime_desc = f"ACTION: Spreads widening on {', '.join(spiking_desks)}. Use passive limit orders and watch for spillover."
         else:
             regime_title, regime_col = "ORDERLY BOOK ABSORPTION", "#10B981"
-            regime_desc = "Institutional market makers quoting tight spreads across all 5 desks. Low toxic flow."
+            regime_desc = "ACTION: Tight institutional spreads across all 5 desks. Safe window for low-slippage execution."
 
         if st.session_state["chart_only_mode"]:
-            if st.button("← Exit Full-Screen Chart", type="primary"):
-                st.session_state["chart_only_mode"] = False
-                st.rerun()
+            pass
         else:
             st.markdown(f"""
             <div class="intel-grid">
@@ -405,7 +429,7 @@ try:
                 max_bps = float(sub["stress_bps"].max()) if not sub.empty else 1.0
                 fig.update_layout(
                     template="plotly_dark", paper_bgcolor="#0D1117", plot_bgcolor="#0D1117",
-                    height=560 if is_fs else 430, bargap=0.08, dragmode="pan",
+                    height=820 if is_fs else 430, bargap=0.08, dragmode="pan",
                     margin=dict(l=10, r=42, t=38, b=12),
                     legend=dict(orientation="h", y=1.13, x=0, font=dict(size=10)),
                     xaxis=dict(
@@ -419,114 +443,116 @@ try:
                 fig.update_yaxes(title_text=None, showgrid=True, gridcolor="#161C26", fixedrange=True, secondary_y=True)
                 st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False, "scrollZoom": True})
 
-            if right_col is None:
-                right_col = st.container()
-            with right_col:
-                st.markdown('<div class="sec-hdr">High-Conviction Cross-Desk Contagion Waves (NYC Time)</div>', unsafe_allow_html=True)
-                if not contagion_df.empty:
-                    clean_c = contagion_df[["minute_ts", "assets_spiking", "breakdown", "max_vol_bps"]].head(15).copy()
-                    clean_c["minute_ts"] = pd.to_datetime(clean_c["minute_ts"], utc=True).dt.tz_convert(LOCAL_TZ).dt.strftime("%I:%M %p")
-                    clean_c.columns = ["EST", "DESKS", "CONCURRENT PULLBACKS", "VOL BPS"]
-                    st.dataframe(clean_c, use_container_width=True, height=420, hide_index=True)
-                else:
-                    st.info("Awaiting multi-desk contagion wave.")
-
-        # --- CROSS-ASSET LEAD-LAG PROPAGATION MATRIX (UNDENIABLE ALPHA ENGINE) ---
-        if not st.session_state["chart_only_mode"]:
-            st.markdown(f'<div class="sec-hdr">Cross-Asset Lead-Lag Causality & Propagation Matrix ({tf_choice} • 1–15m Follow-Through)</div>', unsafe_allow_html=True)
-            assets_order = ["BTC/USD", "SOL/USD", "EUR/USD", "USD/JPY", "XAU/USD"]
-            piv_sr = hist_df.pivot_table(index="timestamp", columns="asset", values="spike_ratio").sort_index().ffill()
-            piv_px = hist_df.pivot_table(index="timestamp", columns="asset", values="price").sort_index().ffill()
-
-            avail_assets = [a for a in assets_order if a in piv_sr.columns]
-            if len(avail_assets) >= 2 and len(piv_sr) >= 20:
-                prob_mat = np.zeros((len(avail_assets), len(avail_assets)))
-                text_mat = [["" for _ in avail_assets] for _ in avail_assets]
-                alpha_pairs = []
-
-                for i, leader in enumerate(avail_assets):
-                    s_lead = piv_sr[leader]
-                    # Distinct shock onsets (>= 2.0x preceded by < 1.75x, spaced at least 10m apart)
-                    raw_onsets = s_lead[(s_lead >= 3.0) & (s_lead.shift(1).fillna(0) < 2.0)].index
-                    onsets = []
-                    for ts in raw_onsets:
-                        if not onsets or (ts - onsets[-1]).total_seconds() >= 600:
-                            onsets.append(ts)
-
-                    for j, follower in enumerate(avail_assets):
-                        if i == j:
-                            prob_mat[i, j] = np.nan
-                            text_mat[i][j] = "—"
-                            continue
-                        if not onsets:
-                            text_mat[i][j] = "0%"
-                            continue
-
-                        s_fol = piv_sr[follower]
-                        p_fol = piv_px[follower]
-                        hits, lags, moves_bps = 0, [], []
-
-                        for t0 in onsets:
-                            win = s_fol[(s_fol.index > t0) & (s_fol.index <= t0 + pd.Timedelta(minutes=15))]
-                            trig = win[win >= 2.5]
-                            if not trig.empty:
-                                hits += 1
-                                t_hit = trig.index[0]
-                                lag_min = max((t_hit - t0).total_seconds() / 60.0, 0.5)
-                                lags.append(lag_min)
-                                p0 = float(p_fol.loc[t0]) if t0 in p_fol.index else np.nan
-                                p_after_win = p_fol[(p_fol.index >= t_hit) & (p_fol.index <= t_hit + pd.Timedelta(minutes=5))]
-                                if pd.notna(p0) and p0 > 0 and not p_after_win.empty:
-                                    max_move = float(((p_after_win - p0).abs() / p0 * 10000).max())
-                                    moves_bps.append(max_move)
-
-                        rate = (hits / len(onsets)) * 100.0
-                        med_lag = float(np.median(lags)) if lags else 0.0
-                        med_bps = float(np.median(moves_bps)) if moves_bps else 0.0
-                        prob_mat[i, j] = rate
-                        text_mat[i][j] = f"{rate:.0f}%<br>({med_lag:.1f}m)" if hits > 0 else "0%"
-
-                        if len(onsets) >= 2 and hits >= 1:
-                            alpha_pairs.append({
-                                "LEADER DESK (BREAKS 1ST)": leader,
-                                "FOLLOWER DESK (LAGS)": follower,
-                                "LEADER SHOCKS": len(onsets),
-                                "PROPAGATION RATE": f"{rate:.0f}% ({hits}/{len(onsets)})",
-                                "MEDIAN LEAD WINDOW": f"{med_lag:.1f} min",
-                                "FOLLOWER REPRICING": f"{med_bps:.1f} bps",
-                                "_sort": (rate, med_bps)
-                            })
-
-                ll_left, ll_right = st.columns([1.15, 1.35])
-                with ll_left:
-                    fig_ll = go.Figure(data=go.Heatmap(
-                        z=prob_mat,
-                        x=avail_assets,
-                        y=avail_assets,
-                        text=text_mat,
-                        texttemplate="%{text}",
-                        textfont=dict(size=11, color="#F8FAFC"),
-                        colorscale=[[0.0, "#0D1117"], [0.4, "#1E3A8A"], [0.75, "#0284C7"], [1.0, "#FF3B5C"]],
-                        zmin=0, zmax=100,
-                        showscale=False,
-                        hovertemplate="<b>Leader:</b> %{y}<br><b>Follower:</b> %{x}<br><b>Follow-Through:</b> %{z:.0f}%<extra></extra>"
-                    ))
-                    fig_ll.update_layout(
-                        template="plotly_dark", paper_bgcolor="#0D1117", plot_bgcolor="#0D1117",
-                        height=310, margin=dict(l=10, r=10, t=28, b=10),
-                    
-                        xaxis=dict(side="top", title=None),
-                        yaxis=dict(autorange="reversed", title=None)
-                    )
-                    st.plotly_chart(fig_ll, use_container_width=True, key="lead_lag_heatmap", config={"displayModeBar": False})
-
-                with ll_right:
-                    if alpha_pairs:
-                        alpha_pairs.sort(key=lambda r: r["_sort"], reverse=True)
-                        clean_alpha = [{k: v for k, v in r.items() if k != "_sort"} for r in alpha_pairs[:8]]
-                        st.dataframe(pd.DataFrame(clean_alpha), use_container_width=True, height=310, hide_index=True)
+            if not is_fs:
+                if right_col is None:
+                    right_col = st.container()
+                with right_col:
+                    st.markdown('<div class="sec-hdr">High-Conviction Cross-Desk Contagion Waves (NYC Time)</div>', unsafe_allow_html=True)
+                    if not contagion_df.empty:
+                        clean_c = contagion_df[["minute_ts", "assets_spiking", "breakdown", "max_vol_bps"]].head(15).copy()
+                        clean_c["minute_ts"] = pd.to_datetime(clean_c["minute_ts"], utc=True).dt.tz_convert(LOCAL_TZ).dt.strftime("%I:%M %p")
+                        clean_c.columns = ["EST", "DESKS", "CONCURRENT PULLBACKS", "VOL BPS"]
+                        st.dataframe(clean_c, use_container_width=True, height=420, hide_index=True)
                     else:
-                        st.info("Select 24H, 1W, or ALL to populate multi-shock lead-lag statistics.")
+                        st.info("Awaiting multi-desk contagion wave.")
+
+            # --- CROSS-ASSET LEAD-LAG PROPAGATION MATRIX (UNDENIABLE ALPHA ENGINE) ---
+            if not st.session_state["chart_only_mode"]:
+                st.markdown(f'<div class="sec-hdr">Cross-Asset Lead-Lag Causality & Propagation Matrix ({tf_choice} • 1–15m Follow-Through)</div>', unsafe_allow_html=True)
+                assets_order = ["BTC/USD", "SOL/USD", "EUR/USD", "USD/JPY", "XAU/USD"]
+                piv_sr = hist_df.pivot_table(index="timestamp", columns="asset", values="spike_ratio").sort_index().ffill()
+                piv_px = hist_df.pivot_table(index="timestamp", columns="asset", values="price").sort_index().ffill()
+
+                avail_assets = [a for a in assets_order if a in piv_sr.columns]
+                if len(avail_assets) >= 2 and len(piv_sr) >= 20:
+                    prob_mat = np.zeros((len(avail_assets), len(avail_assets)))
+                    text_mat = [["" for _ in avail_assets] for _ in avail_assets]
+                    alpha_pairs = []
+
+                    for i, leader in enumerate(avail_assets):
+                        s_lead = piv_sr[leader]
+                        # Distinct shock onsets (>= 2.0x preceded by < 1.75x, spaced at least 10m apart)
+                        raw_onsets = s_lead[(s_lead >= 3.0) & (s_lead.shift(1).fillna(0) < 2.0)].index
+                        onsets = []
+                        for ts in raw_onsets:
+                            if not onsets or (ts - onsets[-1]).total_seconds() >= 600:
+                                onsets.append(ts)
+
+                        for j, follower in enumerate(avail_assets):
+                            if i == j:
+                                prob_mat[i, j] = np.nan
+                                text_mat[i][j] = "—"
+                                continue
+                            if not onsets:
+                                text_mat[i][j] = "0%"
+                                continue
+
+                            s_fol = piv_sr[follower]
+                            p_fol = piv_px[follower]
+                            hits, lags, moves_bps = 0, [], []
+
+                            for t0 in onsets:
+                                win = s_fol[(s_fol.index > t0) & (s_fol.index <= t0 + pd.Timedelta(minutes=15))]
+                                trig = win[win >= 2.5]
+                                if not trig.empty:
+                                    hits += 1
+                                    t_hit = trig.index[0]
+                                    lag_min = max((t_hit - t0).total_seconds() / 60.0, 0.5)
+                                    lags.append(lag_min)
+                                    p0 = float(p_fol.loc[t0]) if t0 in p_fol.index else np.nan
+                                    p_after_win = p_fol[(p_fol.index >= t_hit) & (p_fol.index <= t_hit + pd.Timedelta(minutes=5))]
+                                    if pd.notna(p0) and p0 > 0 and not p_after_win.empty:
+                                        max_move = float(((p_after_win - p0).abs() / p0 * 10000).max())
+                                        moves_bps.append(max_move)
+
+                            rate = (hits / len(onsets)) * 100.0
+                            med_lag = float(np.median(lags)) if lags else 0.0
+                            med_bps = float(np.median(moves_bps)) if moves_bps else 0.0
+                            prob_mat[i, j] = rate
+                            text_mat[i][j] = f"{rate:.0f}%<br>({med_lag:.1f}m)" if hits > 0 else "0%"
+
+                            if len(onsets) >= 2 and hits >= 1:
+                                alpha_pairs.append({
+                                    "LEADER DESK (BREAKS 1ST)": leader,
+                                    "FOLLOWER DESK (LAGS)": follower,
+                                    "LEADER SHOCKS": len(onsets),
+                                    "PROPAGATION RATE": f"{rate:.0f}% ({hits}/{len(onsets)})",
+                                    "MEDIAN LEAD WINDOW": f"{med_lag:.1f} min",
+                                    "FOLLOWER REPRICING": f"{med_bps:.1f} bps",
+                                    "_sort": (rate, med_bps)
+                                })
+
+                    ll_left, ll_right = st.columns([1.15, 1.35])
+                    with ll_left:
+                        fig_ll = go.Figure(data=go.Heatmap(
+                            z=prob_mat,
+                            x=avail_assets,
+                            y=avail_assets,
+                            text=text_mat,
+                            texttemplate="%{text}",
+                            textfont=dict(size=11, color="#F8FAFC"),
+                            colorscale=[[0.0, "#0D1117"], [0.4, "#1E3A8A"], [0.75, "#0284C7"], [1.0, "#FF3B5C"]],
+                            zmin=0, zmax=100,
+                            showscale=False,
+                            hovertemplate="<b>Leader:</b> %{y}<br><b>Follower:</b> %{x}<br><b>Follow-Through:</b> %{z:.0f}%<extra></extra>"
+                        ))
+                        fig_ll.update_layout(
+                            template="plotly_dark", paper_bgcolor="#0D1117", plot_bgcolor="#0D1117",
+                            height=310, margin=dict(l=10, r=10, t=28, b=10),
+
+                            xaxis=dict(side="top", title=None),
+                            yaxis=dict(autorange="reversed", title=None)
+                        )
+                        st.plotly_chart(fig_ll, use_container_width=True, key="lead_lag_heatmap", config={"displayModeBar": False})
+
+                    with ll_right:
+                        if alpha_pairs:
+                            alpha_pairs.sort(key=lambda r: r["_sort"], reverse=True)
+                            clean_alpha = [{k: v for k, v in r.items() if k != "_sort"} for r in alpha_pairs[:8]]
+                            st.dataframe(pd.DataFrame(clean_alpha), use_container_width=True, height=310, hide_index=True)
+                        else:
+                            st.info("Select 24H, 1W, or ALL to populate multi-shock lead-lag statistics.")
+
 
 except Exception as e:
     st.error(f"Telemetry Engine Disconnected: ({e})")

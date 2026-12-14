@@ -107,11 +107,13 @@ TIMEFRAMES = {
     "1M (MONTHLY REGIME)": 43200
 }
 
-c1, c2, c3, c4 = st.columns([1.15, 1.15, 0.85, 0.85])
+if "chart_only_mode" not in st.session_state:
+    st.session_state["chart_only_mode"] = False
+
+c1, c2, c3 = st.columns([1.2, 1.2, 0.9])
 tf_choice = c1.selectbox("Analysis Window", list(TIMEFRAMES.keys()), index=1)
 focus_asset = c2.selectbox("Benchmark Desk", ["BTC/USD", "SOL/USD", "EUR/USD", "USD/JPY", "XAU/USD"])
-full_chart = c3.toggle("⛶ Full-Screen Chart", value=False)
-auto_refresh = c4.toggle("⚡ Auto-Stream (5s)", value=False)
+auto_refresh = c3.toggle("⚡ Auto-Stream (5s)", value=False)
 if not auto_refresh:
     if st.button("🔄 Refresh Telemetry Now", use_container_width=True):
         st.rerun()
@@ -145,116 +147,122 @@ try:
             regime_title, regime_col = "ORDERLY BOOK ABSORPTION", "#10B981"
             regime_desc = "Institutional market makers quoting tight spreads across all 5 desks. Low toxic flow."
 
-        st.markdown(f"""
-        <div class="intel-grid">
-            <div class="intel-box">
-                <div class="intel-label">Live Market Microstructure Regime</div>
-                <div class="intel-val" style="color:{regime_col};">{regime_title}</div>
-                <div class="intel-sub">{regime_desc}</div>
-            </div>
-            <div class="intel-box">
-                <div class="intel-label">{focus_asset} Major Shocks (≥{maj_thresh:.1f}x)</div>
-                <div class="intel-val">{tier1_count} <span style="font-size:0.78rem; color:#64748B;">BARS</span></div>
-                <div class="intel-sub">High-conviction MM pullbacks in window</div>
-            </div>
-            <div class="intel-box">
-                <div class="intel-label">Post-Tremor Volatility Edge</div>
-                <div class="intel-val" style="color:#38BDF8;">{edge_mult:.2f}x</div>
-                <div class="intel-sub">3-min price expansion after tremor vs calm</div>
-            </div>
-            <div class="intel-box">
-                <div class="intel-label">Proprietary Dataset Depth</div>
-                <div class="intel-val">{health.get('permanent_minute_bars', 0):,} <span style="font-size:0.78rem; color:#64748B;">BARS</span></div>
-                <div class="intel-sub">{health.get('total_ticks_stored', 0):,} sub-second ticks indexed</div>
-            </div>
-        </div>
-        """, unsafe_allow_html=True)
-
-        # --- PRISTINE MICRO & MACRO ACTIONABLE INTELLIGENCE BOARD ---
-        now_est = hist_df["timestamp"].max()
-        micro_df = hist_df[hist_df["timestamp"] >= (now_est - pd.Timedelta(minutes=60))].copy()
-        lead_row = latest_df.sort_values("spike_ratio", ascending=False).iloc[0]
-        micro_spikes = micro_df[micro_df["spike_ratio"] >= 2.5]
-
-        if not micro_spikes.empty:
-            last_spk = micro_spikes.sort_values("timestamp").iloc[-1]
-            mins_ago = max(int((now_est - last_spk["timestamp"]).total_seconds() // 60), 0)
-            micro_headline = f"ACTIVE TREMOR TRACE • {last_spk['asset']} hit {last_spk['stress_bps']:.2f} BPS ({last_spk['spike_ratio']:.2f}x) {mins_ago}m ago"
-            micro_action = (
-                f"Lead dispersion currently on <b>{lead_row['asset']}</b> ({lead_row['spike_ratio']:.2f}x). "
-                + ("Spreads are compressing back toward baseline—watch for mean-reversion snap-back off recent sweep lows."
-                   if lead_row["spike_ratio"] < 1.75 else
-                   "Market makers are still widening quotes—avoid market orders and wait for peak spread exhaustion.")
-            )
-            micro_border = "#FF3B5C" if lead_row["spike_ratio"] >= 1.75 else "#F59E0B"
+        if st.session_state["chart_only_mode"]:
+            if st.button("← Exit Full-Screen Chart", type="primary"):
+                st.session_state["chart_only_mode"] = False
+                st.rerun()
         else:
-            micro_headline = f"TIGHT EXECUTION WINDOW • Lead Desk: {lead_row['asset']} ({lead_row['spike_ratio']:.2f}x)"
-            micro_action = f"Zero ≥2.5x pullbacks across all 5 desks in the past 60m. Deepest resting liquidity on <b>{latest_df.sort_values('spike_ratio').iloc[0]['asset']}</b>; favorable conditions for low-slippage execution."
-            micro_border = "#10B981"
-
-        crypto_stress = hist_df[hist_df["asset"].isin(["BTC/USD", "SOL/USD"])]["spike_ratio"].quantile(0.95)
-        tradfi_stress = hist_df[hist_df["asset"].isin(["EUR/USD", "USD/JPY", "XAU/USD"])]["spike_ratio"].quantile(0.95)
-        macro_leader = "CRYPTO DESKS (BTC/SOL)" if crypto_stress >= tradfi_stress else "FX & METALS (EUR/JPY/XAU)"
-        peak_all = hist_df.loc[hist_df["stress_bps"].idxmax()]
-        peak_all_ts = peak_all["timestamp"].strftime("%b %d, %I:%M %p EST")
-
-        macro_headline = f"MACRO DRIVER: {macro_leader} • Window Peak: {peak_all['asset']} ({peak_all['stress_bps']:.2f} BPS)"
-        macro_action = (
-            f"P95 tail dispersion sits at <b>{crypto_stress:.2f}x</b> (Crypto) vs. <b>{tradfi_stress:.2f}x</b> (FX/Gold). "
-            f"Maximum institutional uncertainty recorded on <b>{peak_all['asset']}</b> at <b>{peak_all_ts}</b>—use vertical NY 09:30 markers below to align session open sweeps."
-        )
-
-        st.markdown(f"""
-        <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 0.85rem; margin-bottom: 1.15rem;">
-            <div style="background:#0D1117; border:1px solid #1B2230; border-left:3px solid {micro_border}; border-radius:6px; padding:0.95rem 1.1rem;">
-                <div style="font-size:0.65rem; font-weight:700; color:#38BDF8; letter-spacing:0.1em; text-transform:uppercase; margin-bottom:0.3rem;">⚡ MICRO EXECUTION BRIEF (LAST 60M)</div>
-                <div style="font-family:'JetBrains Mono', monospace; font-size:0.86rem; font-weight:600; color:#F8FAFC; margin-bottom:0.35rem;">{micro_headline}</div>
-                <div style="font-size:0.76rem; color:#94A3B8; line-height:1.45;">{micro_action}</div>
+            st.markdown(f"""
+            <div class="intel-grid">
+                <div class="intel-box">
+                    <div class="intel-label">Live Market Microstructure Regime</div>
+                    <div class="intel-val" style="color:{regime_col};">{regime_title}</div>
+                    <div class="intel-sub">{regime_desc}</div>
+                </div>
+                <div class="intel-box">
+                    <div class="intel-label">{focus_asset} Major Shocks (≥{maj_thresh:.1f}x)</div>
+                    <div class="intel-val">{tier1_count} <span style="font-size:0.78rem; color:#64748B;">BARS</span></div>
+                    <div class="intel-sub">High-conviction MM pullbacks in window</div>
+                </div>
+                <div class="intel-box">
+                    <div class="intel-label">Post-Tremor Volatility Edge</div>
+                    <div class="intel-val" style="color:#38BDF8;">{edge_mult:.2f}x</div>
+                    <div class="intel-sub">3-min price expansion after tremor vs calm</div>
+                </div>
+                <div class="intel-box">
+                    <div class="intel-label">Proprietary Dataset Depth</div>
+                    <div class="intel-val">{health.get('permanent_minute_bars', 0):,} <span style="font-size:0.78rem; color:#64748B;">BARS</span></div>
+                    <div class="intel-sub">{health.get('total_ticks_stored', 0):,} sub-second ticks indexed</div>
+                </div>
             </div>
-            <div style="background:#0D1117; border:1px solid #1B2230; border-left:3px solid #38BDF8; border-radius:6px; padding:0.95rem 1.1rem;">
-                <div style="font-size:0.65rem; font-weight:700; color:#A855F7; letter-spacing:0.1em; text-transform:uppercase; margin-bottom:0.3rem;">🌐 MACRO CROSS-CLASS BRIEF ({tf_choice})</div>
-                <div style="font-family:'JetBrains Mono', monospace; font-size:0.86rem; font-weight:600; color:#F8FAFC; margin-bottom:0.35rem;">{macro_headline}</div>
-                <div style="font-size:0.76rem; color:#94A3B8; line-height:1.45;">{macro_action}</div>
+            """, unsafe_allow_html=True)
+
+            # --- PRISTINE MICRO & MACRO ACTIONABLE INTELLIGENCE BOARD ---
+            now_est = hist_df["timestamp"].max()
+            micro_df = hist_df[hist_df["timestamp"] >= (now_est - pd.Timedelta(minutes=60))].copy()
+            lead_row = latest_df.sort_values("spike_ratio", ascending=False).iloc[0]
+            micro_spikes = micro_df[micro_df["spike_ratio"] >= 2.5]
+
+            if not micro_spikes.empty:
+                last_spk = micro_spikes.sort_values("timestamp").iloc[-1]
+                mins_ago = max(int((now_est - last_spk["timestamp"]).total_seconds() // 60), 0)
+                micro_headline = f"ACTIVE TREMOR TRACE • {last_spk['asset']} hit {last_spk['stress_bps']:.2f} BPS ({last_spk['spike_ratio']:.2f}x) {mins_ago}m ago"
+                micro_action = (
+                    f"Lead dispersion currently on <b>{lead_row['asset']}</b> ({lead_row['spike_ratio']:.2f}x). "
+                    + ("Spreads are compressing back toward baseline—watch for mean-reversion snap-back off recent sweep lows."
+                       if lead_row["spike_ratio"] < 1.75 else
+                       "Market makers are still widening quotes—avoid market orders and wait for peak spread exhaustion.")
+                )
+                micro_border = "#FF3B5C" if lead_row["spike_ratio"] >= 1.75 else "#F59E0B"
+            else:
+                micro_headline = f"TIGHT EXECUTION WINDOW • Lead Desk: {lead_row['asset']} ({lead_row['spike_ratio']:.2f}x)"
+                micro_action = f"Zero ≥2.5x pullbacks across all 5 desks in the past 60m. Deepest resting liquidity on <b>{latest_df.sort_values('spike_ratio').iloc[0]['asset']}</b>; favorable conditions for low-slippage execution."
+                micro_border = "#10B981"
+
+            crypto_stress = hist_df[hist_df["asset"].isin(["BTC/USD", "SOL/USD"])]["spike_ratio"].quantile(0.95)
+            tradfi_stress = hist_df[hist_df["asset"].isin(["EUR/USD", "USD/JPY", "XAU/USD"])]["spike_ratio"].quantile(0.95)
+            macro_leader = "CRYPTO DESKS (BTC/SOL)" if crypto_stress >= tradfi_stress else "FX & METALS (EUR/JPY/XAU)"
+            peak_all = hist_df.loc[hist_df["stress_bps"].idxmax()]
+            peak_all_ts = peak_all["timestamp"].strftime("%b %d, %I:%M %p EST")
+
+            macro_headline = f"MACRO DRIVER: {macro_leader} • Window Peak: {peak_all['asset']} ({peak_all['stress_bps']:.2f} BPS)"
+            macro_action = (
+                f"P95 tail dispersion sits at <b>{crypto_stress:.2f}x</b> (Crypto) vs. <b>{tradfi_stress:.2f}x</b> (FX/Gold). "
+                f"Maximum institutional uncertainty recorded on <b>{peak_all['asset']}</b> at <b>{peak_all_ts}</b>—use vertical NY 09:30 markers below to align session open sweeps."
+            )
+
+            st.markdown(f"""
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 0.85rem; margin-bottom: 1.15rem;">
+                <div style="background:#0D1117; border:1px solid #1B2230; border-left:3px solid {micro_border}; border-radius:6px; padding:0.95rem 1.1rem;">
+                    <div style="font-size:0.65rem; font-weight:700; color:#38BDF8; letter-spacing:0.1em; text-transform:uppercase; margin-bottom:0.3rem;">⚡ MICRO EXECUTION BRIEF (LAST 60M)</div>
+                    <div style="font-family:'JetBrains Mono', monospace; font-size:0.86rem; font-weight:600; color:#F8FAFC; margin-bottom:0.35rem;">{micro_headline}</div>
+                    <div style="font-size:0.76rem; color:#94A3B8; line-height:1.45;">{micro_action}</div>
+                </div>
+                <div style="background:#0D1117; border:1px solid #1B2230; border-left:3px solid #38BDF8; border-radius:6px; padding:0.95rem 1.1rem;">
+                    <div style="font-size:0.65rem; font-weight:700; color:#A855F7; letter-spacing:0.1em; text-transform:uppercase; margin-bottom:0.3rem;">🌐 MACRO CROSS-CLASS BRIEF ({tf_choice})</div>
+                    <div style="font-family:'JetBrains Mono', monospace; font-size:0.86rem; font-weight:600; color:#F8FAFC; margin-bottom:0.35rem;">{macro_headline}</div>
+                    <div style="font-size:0.76rem; color:#94A3B8; line-height:1.45;">{macro_action}</div>
+                </div>
             </div>
-        </div>
-        """, unsafe_allow_html=True)
+            """, unsafe_allow_html=True)
 
-        # --- CROSS-ASSET PEAK & TREMOR LEADERBOARD (INSTANT MULTI-DAY SCAN) ---
-        st.markdown(f'<div class="sec-hdr">Cross-Asset Peak Shock & Tremor Ledger ({tf_choice} • NYC Time)</div>', unsafe_allow_html=True)
-        ledger_rows = []
-        for asset_name in ["BTC/USD", "SOL/USD", "EUR/USD", "USD/JPY", "XAU/USD"]:
-            a_df = hist_df[hist_df["asset"] == asset_name]
-            if a_df.empty:
-                continue
-            pk = a_df.loc[a_df["stress_bps"].idxmax()]
-            cur_p = float(latest_df[latest_df["asset"] == asset_name]["price"].iloc[0]) if not latest_df[latest_df["asset"] == asset_name].empty else float(pk["price"])
-            pk_p = float(pk["price"])
-            pct_since = ((cur_p - pk_p) / pk_p * 100.0) if pk_p > 0 else 0.0
-            a_thresh = get_major_threshold(a_df, TIMEFRAMES[tf_choice])
-            mod_cnt = int(((a_df["spike_ratio"] >= 2.0) & (a_df["spike_ratio"] < a_thresh)).sum())
-            maj_cnt = int((a_df["spike_ratio"] >= a_thresh).sum())
-            p_str = f"${pk_p:,.4f}" if pk_p < 10 else f"${pk_p:,.2f}"
-            ledger_rows.append({
-                "DESK": asset_name,
-                "PEAK SPREAD": f"{pk['stress_bps']:.2f} BPS ({pk['spike_ratio']:.2f}x)",
-                "PEAK TIME (EST)": pk["timestamp"].strftime("%b %d, %I:%M %p"),
-                "PRICE AT PEAK": p_str,
-                "DRIFT SINCE PEAK": f"{pct_since:+.2f}%",
-                "SHOCK CUTOFF": f"≥{a_thresh:.1f}x",
-                "ELEVATED (2x-CUTOFF)": mod_cnt,
-                "MAJOR SHOCKS": maj_cnt
-            })
-        if ledger_rows:
-            st.dataframe(pd.DataFrame(ledger_rows), use_container_width=True, hide_index=True)
+            # --- CROSS-ASSET PEAK & TREMOR LEADERBOARD (INSTANT MULTI-DAY SCAN) ---
+            st.markdown(f'<div class="sec-hdr">Cross-Asset Peak Shock & Tremor Ledger ({tf_choice} • NYC Time)</div>', unsafe_allow_html=True)
+            ledger_rows = []
+            for asset_name in ["BTC/USD", "SOL/USD", "EUR/USD", "USD/JPY", "XAU/USD"]:
+                a_df = hist_df[hist_df["asset"] == asset_name]
+                if a_df.empty:
+                    continue
+                pk = a_df.loc[a_df["stress_bps"].idxmax()]
+                cur_p = float(latest_df[latest_df["asset"] == asset_name]["price"].iloc[0]) if not latest_df[latest_df["asset"] == asset_name].empty else float(pk["price"])
+                pk_p = float(pk["price"])
+                pct_since = ((cur_p - pk_p) / pk_p * 100.0) if pk_p > 0 else 0.0
+                a_thresh = get_major_threshold(a_df, TIMEFRAMES[tf_choice])
+                mod_cnt = int(((a_df["spike_ratio"] >= 2.0) & (a_df["spike_ratio"] < a_thresh)).sum())
+                maj_cnt = int((a_df["spike_ratio"] >= a_thresh).sum())
+                p_str = f"${pk_p:,.4f}" if pk_p < 10 else f"${pk_p:,.2f}"
+                ledger_rows.append({
+                    "DESK": asset_name,
+                    "PEAK SPREAD": f"{pk['stress_bps']:.2f} BPS ({pk['spike_ratio']:.2f}x)",
+                    "PEAK TIME (EST)": pk["timestamp"].strftime("%b %d, %I:%M %p"),
+                    "PRICE AT PEAK": p_str,
+                    "DRIFT SINCE PEAK": f"{pct_since:+.2f}%",
+                    "SHOCK CUTOFF": f"≥{a_thresh:.1f}x",
+                    "ELEVATED (2x-CUTOFF)": mod_cnt,
+                    "MAJOR SHOCKS": maj_cnt
+                })
+            if ledger_rows:
+                st.dataframe(pd.DataFrame(ledger_rows), use_container_width=True, hide_index=True)
 
-        st.markdown('<div class="sec-hdr">Live Cross-Asset Order-Book Matrix</div>', unsafe_allow_html=True)
-        cols = st.columns(len(latest_df))
-        for idx, row in latest_df.iterrows():
-            is_alert = row["spike_ratio"] >= 1.75
-            cls = "quote-card-alert" if is_alert else "quote-card"
-            p_fmt = f"${row['price']:,.4f}" if row["price"] < 10 else f"${row['price']:,.2f}"
-            badge = f'<span style="color:#FF3B5C; font-weight:600;">PULLBACK {row["spike_ratio"]:.2f}x</span>' if is_alert else (f'<span style="color:#F59E0B;">TENSION {row["spike_ratio"]:.2f}x</span>' if row["spike_ratio"] > 1.25 else f'<span style="color:#38BDF8;">TIGHT {row["spike_ratio"]:.2f}x</span>')
-            cols[idx].markdown(f'<div class="{cls}"><div class="q-top"><span>{row["asset"]}</span><span>{row["stress_bps"]:.2f} BPS</span></div><div class="q-price">{p_fmt}</div><div class="q-bot"><span style="color:#64748B;">DISPERSION</span>{badge}</div></div>', unsafe_allow_html=True)
+            st.markdown('<div class="sec-hdr">Live Cross-Asset Order-Book Matrix</div>', unsafe_allow_html=True)
+            cols = st.columns(len(latest_df))
+            for idx, row in latest_df.iterrows():
+                is_alert = row["spike_ratio"] >= 1.75
+                cls = "quote-card-alert" if is_alert else "quote-card"
+                p_fmt = f"${row['price']:,.4f}" if row["price"] < 10 else f"${row['price']:,.2f}"
+                badge = f'<span style="color:#FF3B5C; font-weight:600;">PULLBACK {row["spike_ratio"]:.2f}x</span>' if is_alert else (f'<span style="color:#F59E0B;">TENSION {row["spike_ratio"]:.2f}x</span>' if row["spike_ratio"] > 1.25 else f'<span style="color:#38BDF8;">TIGHT {row["spike_ratio"]:.2f}x</span>')
+                cols[idx].markdown(f'<div class="{cls}"><div class="q-top"><span>{row["asset"]}</span><span>{row["stress_bps"]:.2f} BPS</span></div><div class="q-price">{p_fmt}</div><div class="q-bot"><span style="color:#64748B;">DISPERSION</span>{badge}</div></div>', unsafe_allow_html=True)
+
         is_macro_regime = tf_choice in ["1M (MONTHLY REGIME)"]
 
         if is_macro_regime:
@@ -328,13 +336,19 @@ try:
             rank_df.columns = ["PERIOD", "UNCERTAINTY SCORE", "P95 TAIL SPREAD", "PEAK SPIKE", "SHOCK MINS (≥3.5)", "COVERAGE"]
             st.dataframe(rank_df, use_container_width=True, hide_index=True)
         else:
-            if full_chart:
+            is_fs = st.session_state["chart_only_mode"]
+            if is_fs:
                 left_col = st.container()
                 right_col = None
             else:
                 left_col, right_col = st.columns([1.9, 1])
             with left_col:
-                st.markdown(f'<div class="sec-hdr">{focus_asset} // Spread Uncertainty vs. Spot Price ({tf_choice} • NYC Time)</div>', unsafe_allow_html=True)
+                hdr_c1, hdr_c2 = st.columns([3.2, 1.1])
+                hdr_c1.markdown(f'<div class="sec-hdr">{focus_asset} // Spread Uncertainty vs. Spot Price ({tf_choice} • NYC Time)</div>', unsafe_allow_html=True)
+                if not is_fs:
+                    if hdr_c2.button("⛶ Full Screen", key="enter_fs_btn", use_container_width=True):
+                        st.session_state["chart_only_mode"] = True
+                        st.rerun()
                 sub = sub.copy()
                 sub["local_ts"] = sub["timestamp"]
 
@@ -418,100 +432,101 @@ try:
                     st.info("Awaiting multi-desk contagion wave.")
 
         # --- CROSS-ASSET LEAD-LAG PROPAGATION MATRIX (UNDENIABLE ALPHA ENGINE) ---
-        st.markdown(f'<div class="sec-hdr">Cross-Asset Lead-Lag Causality & Propagation Matrix ({tf_choice} • 1–15m Follow-Through)</div>', unsafe_allow_html=True)
-        assets_order = ["BTC/USD", "SOL/USD", "EUR/USD", "USD/JPY", "XAU/USD"]
-        piv_sr = hist_df.pivot_table(index="timestamp", columns="asset", values="spike_ratio").sort_index().ffill()
-        piv_px = hist_df.pivot_table(index="timestamp", columns="asset", values="price").sort_index().ffill()
+        if not st.session_state["chart_only_mode"]:
+            st.markdown(f'<div class="sec-hdr">Cross-Asset Lead-Lag Causality & Propagation Matrix ({tf_choice} • 1–15m Follow-Through)</div>', unsafe_allow_html=True)
+            assets_order = ["BTC/USD", "SOL/USD", "EUR/USD", "USD/JPY", "XAU/USD"]
+            piv_sr = hist_df.pivot_table(index="timestamp", columns="asset", values="spike_ratio").sort_index().ffill()
+            piv_px = hist_df.pivot_table(index="timestamp", columns="asset", values="price").sort_index().ffill()
 
-        avail_assets = [a for a in assets_order if a in piv_sr.columns]
-        if len(avail_assets) >= 2 and len(piv_sr) >= 20:
-            prob_mat = np.zeros((len(avail_assets), len(avail_assets)))
-            text_mat = [["" for _ in avail_assets] for _ in avail_assets]
-            alpha_pairs = []
+            avail_assets = [a for a in assets_order if a in piv_sr.columns]
+            if len(avail_assets) >= 2 and len(piv_sr) >= 20:
+                prob_mat = np.zeros((len(avail_assets), len(avail_assets)))
+                text_mat = [["" for _ in avail_assets] for _ in avail_assets]
+                alpha_pairs = []
 
-            for i, leader in enumerate(avail_assets):
-                s_lead = piv_sr[leader]
-                # Distinct shock onsets (>= 2.0x preceded by < 1.75x, spaced at least 10m apart)
-                raw_onsets = s_lead[(s_lead >= 3.0) & (s_lead.shift(1).fillna(0) < 2.0)].index
-                onsets = []
-                for ts in raw_onsets:
-                    if not onsets or (ts - onsets[-1]).total_seconds() >= 600:
-                        onsets.append(ts)
+                for i, leader in enumerate(avail_assets):
+                    s_lead = piv_sr[leader]
+                    # Distinct shock onsets (>= 2.0x preceded by < 1.75x, spaced at least 10m apart)
+                    raw_onsets = s_lead[(s_lead >= 3.0) & (s_lead.shift(1).fillna(0) < 2.0)].index
+                    onsets = []
+                    for ts in raw_onsets:
+                        if not onsets or (ts - onsets[-1]).total_seconds() >= 600:
+                            onsets.append(ts)
 
-                for j, follower in enumerate(avail_assets):
-                    if i == j:
-                        prob_mat[i, j] = np.nan
-                        text_mat[i][j] = "—"
-                        continue
-                    if not onsets:
-                        text_mat[i][j] = "0%"
-                        continue
+                    for j, follower in enumerate(avail_assets):
+                        if i == j:
+                            prob_mat[i, j] = np.nan
+                            text_mat[i][j] = "—"
+                            continue
+                        if not onsets:
+                            text_mat[i][j] = "0%"
+                            continue
 
-                    s_fol = piv_sr[follower]
-                    p_fol = piv_px[follower]
-                    hits, lags, moves_bps = 0, [], []
+                        s_fol = piv_sr[follower]
+                        p_fol = piv_px[follower]
+                        hits, lags, moves_bps = 0, [], []
 
-                    for t0 in onsets:
-                        win = s_fol[(s_fol.index > t0) & (s_fol.index <= t0 + pd.Timedelta(minutes=15))]
-                        trig = win[win >= 2.5]
-                        if not trig.empty:
-                            hits += 1
-                            t_hit = trig.index[0]
-                            lag_min = max((t_hit - t0).total_seconds() / 60.0, 0.5)
-                            lags.append(lag_min)
-                            p0 = float(p_fol.loc[t0]) if t0 in p_fol.index else np.nan
-                            p_after_win = p_fol[(p_fol.index >= t_hit) & (p_fol.index <= t_hit + pd.Timedelta(minutes=5))]
-                            if pd.notna(p0) and p0 > 0 and not p_after_win.empty:
-                                max_move = float(((p_after_win - p0).abs() / p0 * 10000).max())
-                                moves_bps.append(max_move)
+                        for t0 in onsets:
+                            win = s_fol[(s_fol.index > t0) & (s_fol.index <= t0 + pd.Timedelta(minutes=15))]
+                            trig = win[win >= 2.5]
+                            if not trig.empty:
+                                hits += 1
+                                t_hit = trig.index[0]
+                                lag_min = max((t_hit - t0).total_seconds() / 60.0, 0.5)
+                                lags.append(lag_min)
+                                p0 = float(p_fol.loc[t0]) if t0 in p_fol.index else np.nan
+                                p_after_win = p_fol[(p_fol.index >= t_hit) & (p_fol.index <= t_hit + pd.Timedelta(minutes=5))]
+                                if pd.notna(p0) and p0 > 0 and not p_after_win.empty:
+                                    max_move = float(((p_after_win - p0).abs() / p0 * 10000).max())
+                                    moves_bps.append(max_move)
 
-                    rate = (hits / len(onsets)) * 100.0
-                    med_lag = float(np.median(lags)) if lags else 0.0
-                    med_bps = float(np.median(moves_bps)) if moves_bps else 0.0
-                    prob_mat[i, j] = rate
-                    text_mat[i][j] = f"{rate:.0f}%<br>({med_lag:.1f}m)" if hits > 0 else "0%"
+                        rate = (hits / len(onsets)) * 100.0
+                        med_lag = float(np.median(lags)) if lags else 0.0
+                        med_bps = float(np.median(moves_bps)) if moves_bps else 0.0
+                        prob_mat[i, j] = rate
+                        text_mat[i][j] = f"{rate:.0f}%<br>({med_lag:.1f}m)" if hits > 0 else "0%"
 
-                    if len(onsets) >= 2 and hits >= 1:
-                        alpha_pairs.append({
-                            "LEADER DESK (BREAKS 1ST)": leader,
-                            "FOLLOWER DESK (LAGS)": follower,
-                            "LEADER SHOCKS": len(onsets),
-                            "PROPAGATION RATE": f"{rate:.0f}% ({hits}/{len(onsets)})",
-                            "MEDIAN LEAD WINDOW": f"{med_lag:.1f} min",
-                            "FOLLOWER REPRICING": f"{med_bps:.1f} bps",
-                            "_sort": (rate, med_bps)
-                        })
+                        if len(onsets) >= 2 and hits >= 1:
+                            alpha_pairs.append({
+                                "LEADER DESK (BREAKS 1ST)": leader,
+                                "FOLLOWER DESK (LAGS)": follower,
+                                "LEADER SHOCKS": len(onsets),
+                                "PROPAGATION RATE": f"{rate:.0f}% ({hits}/{len(onsets)})",
+                                "MEDIAN LEAD WINDOW": f"{med_lag:.1f} min",
+                                "FOLLOWER REPRICING": f"{med_bps:.1f} bps",
+                                "_sort": (rate, med_bps)
+                            })
 
-            ll_left, ll_right = st.columns([1.15, 1.35])
-            with ll_left:
-                fig_ll = go.Figure(data=go.Heatmap(
-                    z=prob_mat,
-                    x=avail_assets,
-                    y=avail_assets,
-                    text=text_mat,
-                    texttemplate="%{text}",
-                    textfont=dict(size=11, color="#F8FAFC"),
-                    colorscale=[[0.0, "#0D1117"], [0.4, "#1E3A8A"], [0.75, "#0284C7"], [1.0, "#FF3B5C"]],
-                    zmin=0, zmax=100,
-                    showscale=False,
-                    hovertemplate="<b>Leader:</b> %{y}<br><b>Follower:</b> %{x}<br><b>Follow-Through:</b> %{z:.0f}%<extra></extra>"
-                ))
-                fig_ll.update_layout(
-                    template="plotly_dark", paper_bgcolor="#0D1117", plot_bgcolor="#0D1117",
-                    height=310, margin=dict(l=10, r=10, t=28, b=10),
+                ll_left, ll_right = st.columns([1.15, 1.35])
+                with ll_left:
+                    fig_ll = go.Figure(data=go.Heatmap(
+                        z=prob_mat,
+                        x=avail_assets,
+                        y=avail_assets,
+                        text=text_mat,
+                        texttemplate="%{text}",
+                        textfont=dict(size=11, color="#F8FAFC"),
+                        colorscale=[[0.0, "#0D1117"], [0.4, "#1E3A8A"], [0.75, "#0284C7"], [1.0, "#FF3B5C"]],
+                        zmin=0, zmax=100,
+                        showscale=False,
+                        hovertemplate="<b>Leader:</b> %{y}<br><b>Follower:</b> %{x}<br><b>Follow-Through:</b> %{z:.0f}%<extra></extra>"
+                    ))
+                    fig_ll.update_layout(
+                        template="plotly_dark", paper_bgcolor="#0D1117", plot_bgcolor="#0D1117",
+                        height=310, margin=dict(l=10, r=10, t=28, b=10),
                     
-                    xaxis=dict(side="top", title=None),
-                    yaxis=dict(autorange="reversed", title=None)
-                )
-                st.plotly_chart(fig_ll, use_container_width=True, key="lead_lag_heatmap", config={"displayModeBar": False})
+                        xaxis=dict(side="top", title=None),
+                        yaxis=dict(autorange="reversed", title=None)
+                    )
+                    st.plotly_chart(fig_ll, use_container_width=True, key="lead_lag_heatmap", config={"displayModeBar": False})
 
-            with ll_right:
-                if alpha_pairs:
-                    alpha_pairs.sort(key=lambda r: r["_sort"], reverse=True)
-                    clean_alpha = [{k: v for k, v in r.items() if k != "_sort"} for r in alpha_pairs[:8]]
-                    st.dataframe(pd.DataFrame(clean_alpha), use_container_width=True, height=310, hide_index=True)
-                else:
-                    st.info("Select 24H, 1W, or ALL to populate multi-shock lead-lag statistics.")
+                with ll_right:
+                    if alpha_pairs:
+                        alpha_pairs.sort(key=lambda r: r["_sort"], reverse=True)
+                        clean_alpha = [{k: v for k, v in r.items() if k != "_sort"} for r in alpha_pairs[:8]]
+                        st.dataframe(pd.DataFrame(clean_alpha), use_container_width=True, height=310, hide_index=True)
+                    else:
+                        st.info("Select 24H, 1W, or ALL to populate multi-shock lead-lag statistics.")
 
 except Exception as e:
     st.error(f"Telemetry Engine Disconnected: ({e})")

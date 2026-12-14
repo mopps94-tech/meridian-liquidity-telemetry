@@ -109,10 +109,10 @@ else:
     focus_asset = c2.selectbox("Benchmark Desk", ["BTC/USD", "SOL/USD", "EUR/USD", "USD/JPY", "XAU/USD"])
     with c3:
         st.markdown("<div style='height:1.65rem;'></div>", unsafe_allow_html=True)
-        auto_refresh = st.toggle("⚡ Live (5s)", value=False)
+        auto_refresh = st.toggle("LIVE STREAM (5S)", value=False)
     with c5:
         st.markdown("<div style='height:1.65rem;'></div>", unsafe_allow_html=True)
-        pop_label = "✅ VIP Active" if is_vip else "🔑 VIP Pro"
+        pop_label = "PRO ACCESS: ACTIVE" if is_vip else "PRO ACCESS"
         with st.popover(pop_label, use_container_width=True):
             if is_vip:
                 st.success("Institutional Pro Access Active (Full Archive + Sub-Second Stream).")
@@ -132,10 +132,10 @@ else:
                 st.markdown("[Get instant key via @meridian_seismic_bot →](https://t.me)")
 
 if not is_vip and tf_choice in ["ALL (FULL ARCHIVE)", "1W (WEEKLY REGIME)", "1M (MONTHLY REGIME)"]:
-    st.info("🔒 **Institutional Pro Archive:** 1W, 1M, and Full Historical Replay require a `mrd_live_...` key. Switching view to **24H (FULL CYCLE)** live feed—click **🔑 VIP Pro** above to unlock full history.")
+    st.info("INSTITUTIONAL PRO ARCHIVE: 1W, 1M, and Full Historical Replay require an active mrd_live_... key. Displaying live 24H FULL CYCLE feed—select PRO ACCESS above to unlock full archive.")
     tf_choice = "24H (FULL CYCLE)"
 if not is_vip and auto_refresh:
-    st.toast("⚡ 5s Auto-Stream is a VIP Pro feature—use 🔄 Refresh or unlock via 🔑 VIP Pro.")
+    st.toast("5s Live Stream requires an active Pro Access key.")
     auto_refresh = False
 
 try:
@@ -232,12 +232,12 @@ try:
             st.markdown(f"""
             <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 0.85rem; margin-bottom: 1.15rem;">
                 <div style="background:#0D1117; border:1px solid #1B2230; border-left:3px solid {micro_border}; border-radius:6px; padding:0.95rem 1.1rem;">
-                    <div style="font-size:0.65rem; font-weight:700; color:#38BDF8; letter-spacing:0.1em; text-transform:uppercase; margin-bottom:0.3rem;">⚡ MICRO EXECUTION BRIEF (LAST 60M)</div>
+                    <div style="font-size:0.65rem; font-weight:700; color:#38BDF8; letter-spacing:0.1em; text-transform:uppercase; margin-bottom:0.3rem;">MICRO EXECUTION BRIEF // LAST 60M</div>
                     <div style="font-family:'JetBrains Mono', monospace; font-size:0.86rem; font-weight:600; color:#F8FAFC; margin-bottom:0.35rem;">{micro_headline}</div>
                     <div style="font-size:0.76rem; color:#94A3B8; line-height:1.45;">{micro_action}</div>
                 </div>
                 <div style="background:#0D1117; border:1px solid #1B2230; border-left:3px solid #38BDF8; border-radius:6px; padding:0.95rem 1.1rem;">
-                    <div style="font-size:0.65rem; font-weight:700; color:#A855F7; letter-spacing:0.1em; text-transform:uppercase; margin-bottom:0.3rem;">🌐 MACRO CROSS-CLASS BRIEF ({tf_choice})</div>
+                    <div style="font-size:0.65rem; font-weight:700; color:#A855F7; letter-spacing:0.1em; text-transform:uppercase; margin-bottom:0.3rem;">MACRO CROSS-CLASS BRIEF // {tf_choice}</div>
                     <div style="font-family:'JetBrains Mono', monospace; font-size:0.86rem; font-weight:600; color:#F8FAFC; margin-bottom:0.35rem;">{macro_headline}</div>
                     <div style="font-size:0.76rem; color:#94A3B8; line-height:1.45;">{macro_action}</div>
                 </div>
@@ -332,7 +332,7 @@ try:
                 pk = agg.loc[peak_idx]
                 fig_reg.add_annotation(
                     x=pk["label"], y=pk["uncertainty_score"],
-                    text=f"👑 Peak Uncertainty ({pk['uncertainty_score']:.2f} | P95: {pk['p95_bps']:.2f} BPS)",
+                    text=f"PEAK UNCERTAINTY // ({pk['uncertainty_score']:.2f} | P95: {pk['p95_bps']:.2f} BPS)",
                     showarrow=True, arrowhead=2, arrowcolor="#FACC15",
                     font=dict(color="#FACC15", size=12), ay=-28
                 )
@@ -413,7 +413,7 @@ try:
                     fig.add_trace(
                         go.Scatter(
                             x=[peak_row["local_ts"]], y=[peak_row["stress_bps"] * 1.05],
-                            mode="text", text=[f"👑 {peak_row['stress_bps']:.2f} BPS ({peak_time_str})"],
+                            mode="text", text=[f"PEAK // {peak_row['stress_bps']:.2f} BPS ({peak_time_str})"],
                             textposition="top center", textfont=dict(color="#FACC15", size=11),
                             name="Peak Spike", hoverinfo="skip"
                         ),

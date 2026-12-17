@@ -116,9 +116,9 @@ if "chart_only_mode" not in st.session_state:
 tf_keys = list(TIMEFRAMES.keys())
 desk_opts = ["BTC/USD", "SOL/USD", "EUR/USD", "USD/JPY", "XAU/USD", "SPY", "QQQ"]
 if "saved_tf" not in st.session_state:
-    st.session_state["saved_tf"] = tf_keys[6]
+    st.session_state["saved_tf"] = "24H (FULL CYCLE)"
 if "saved_asset" not in st.session_state:
-    st.session_state["saved_asset"] = desk_opts[0]
+    st.session_state["saved_asset"] = "SPY"
 
 if st.session_state["chart_only_mode"]:
     st.markdown("""
@@ -441,7 +441,7 @@ try:
             </div>
             """, unsafe_allow_html=True)
 
-        is_macro_regime = (tf_choice in ["1M (MONTHLY REGIME)"]) and (not st.session_state["chart_only_mode"])
+        is_macro_regime = (tf_choice in ["1W (WEEKLY REGIME)", "1M (MONTHLY REGIME)"]) and (not st.session_state["chart_only_mode"])
 
         if is_macro_regime:
             st.markdown(f'<div class="sec-hdr">{focus_asset} // Aggregated Basis-Point Spread Uncertainty Regime ({tf_choice})</div>', unsafe_allow_html=True)

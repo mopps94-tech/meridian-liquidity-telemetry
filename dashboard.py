@@ -114,7 +114,7 @@ if "chart_only_mode" not in st.session_state:
     st.session_state["chart_only_mode"] = False
 
 tf_keys = list(TIMEFRAMES.keys())
-desk_opts = ["BTC/USD", "SOL/USD", "EUR/USD", "USD/JPY", "XAU/USD"]
+desk_opts = ["BTC/USD", "SOL/USD", "EUR/USD", "USD/JPY", "XAU/USD", "SPY", "QQQ"]
 if "saved_tf" not in st.session_state:
     st.session_state["saved_tf"] = tf_keys[6]
 if "saved_asset" not in st.session_state:
@@ -358,7 +358,7 @@ try:
             # --- CROSS-ASSET PEAK & TREMOR LEADERBOARD (INSTANT MULTI-DAY SCAN) ---
             st.markdown(f'<div class="sec-hdr">Cross-Asset Peak Shock & Tremor Ledger ({tf_choice} • NYC Time)</div>', unsafe_allow_html=True)
             ledger_rows = []
-            for asset_name in ["BTC/USD", "SOL/USD", "EUR/USD", "USD/JPY", "XAU/USD"]:
+            for asset_name in ["BTC/USD", "SOL/USD", "EUR/USD", "USD/JPY", "XAU/USD", "SPY", "QQQ"]:
                 a_df = hist_df[hist_df["asset"] == asset_name]
                 if a_df.empty:
                     continue
@@ -532,6 +532,11 @@ try:
                     hr = sub["local_ts"].dt.hour
                     is_wknd_closed = ((wd == 4) & (hr >= 17)) | (wd == 5) | ((wd == 6) & (hr < 17))
                     sub.loc[is_wknd_closed, ["price", "stress_bps"]] = np.nan
+                elif focus_asset in ["SPY", "QQQ"] and len(sub) > 10:
+                    wd = sub["local_ts"].dt.weekday
+                    mins_of_day = sub["local_ts"].dt.hour * 60 + sub["local_ts"].dt.minute
+                    is_eq_closed = (wd >= 5) | (mins_of_day < 570) | (mins_of_day >= 960)
+                    sub.loc[is_eq_closed, ["price", "stress_bps"]] = np.nan
 
                 valid_bps = sub["stress_bps"].dropna()
                 bps_p98 = float(valid_bps.quantile(0.98)) if not valid_bps.empty else 3.0
@@ -670,7 +675,7 @@ try:
             # --- CROSS-ASSET LEAD-LAG PROPAGATION MATRIX (UNDENIABLE ALPHA ENGINE) ---
             if not st.session_state["chart_only_mode"]:
                 st.markdown(f'<div class="sec-hdr">Cross-Asset Lead-Lag Causality & Propagation Matrix ({tf_choice} • 1–15m Follow-Through)</div>', unsafe_allow_html=True)
-                assets_order = ["BTC/USD", "SOL/USD", "EUR/USD", "USD/JPY", "XAU/USD"]
+                assets_order = ["BTC/USD", "SOL/USD", "EUR/USD", "USD/JPY", "XAU/USD", "SPY", "QQQ"]
                 piv_sr = hist_df.pivot_table(index="timestamp", columns="asset", values="spike_ratio").sort_index().ffill()
                 piv_px = hist_df.pivot_table(index="timestamp", columns="asset", values="price").sort_index().ffill()
 

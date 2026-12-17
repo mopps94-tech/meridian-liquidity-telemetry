@@ -58,7 +58,7 @@ def verify_key(x_api_key: Optional[str]):
     if not row or row["status"] != "active":
         raise HTTPException(status_code=401, detail="Invalid or inactive X-API-Key")
 
-KNOWN_DESKS = ["BTC/USD", "EUR/USD", "SOL/USD", "USD/JPY", "XAU/USD"]
+KNOWN_DESKS = ["BTC/USD", "SOL/USD", "EUR/USD", "USD/JPY", "XAU/USD", "SPY", "QQQ"]
 
 def ensure_fast_indexes():
     try:

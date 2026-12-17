@@ -531,8 +531,8 @@ try:
                 bps_p90 = float(valid_bps.quantile(0.90)) if not valid_bps.empty else 1.5
                 med_bps = float(valid_bps.median()) if not valid_bps.empty else 0.1
 
-                is_major = (sub["spike_ratio"] >= maj_thresh) | (sub["stress_bps"] >= bps_p98)
-                is_micro = ((sub["spike_ratio"] >= 2.0) | (sub["stress_bps"] >= bps_p90)) & (~is_major)
+                is_major = (sub["spike_ratio"] >= 3.25) | (sub["stress_bps"] >= bps_p98)
+                is_micro = ((sub["spike_ratio"] >= 1.75) | (sub["stress_bps"] >= bps_p90)) & (~is_major)
                 bar_colors = np.where(is_major, "#FF3B5C", np.where(is_micro, "#F59E0B", "rgba(148, 163, 184, 0.18)"))
                 tier_lbl = np.where(is_major, "MAJOR LIQUIDITY SHOCK", np.where(is_micro, "ELEVATED QUOTE WIDENING", "NORMAL BOOK DEPTH"))
                 excess_bps = (sub["stress_bps"] - med_bps).clip(lower=0.0)
@@ -593,8 +593,6 @@ try:
 
                 max_bps = float(sub["stress_bps"].max()) if not sub.empty else 1.0
                 init_range = None
-                if not sub.empty and TIMEFRAMES[tf_choice] > 1440:
-                    init_range = [sub["local_ts"].max() - pd.Timedelta(hours=16), sub["local_ts"].max()]
                 fig.update_layout(
                     template="plotly_dark", paper_bgcolor="#0D1117", plot_bgcolor="#0D1117",
                     height=840 if is_fs else 450, bargap=0.04, dragmode="pan",

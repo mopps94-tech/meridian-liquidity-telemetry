@@ -113,24 +113,36 @@ TIMEFRAMES = {
 if "chart_only_mode" not in st.session_state:
     st.session_state["chart_only_mode"] = False
 
+tf_keys = list(TIMEFRAMES.keys())
+desk_opts = ["BTC/USD", "SOL/USD", "EUR/USD", "USD/JPY", "XAU/USD"]
+if "saved_tf" not in st.session_state:
+    st.session_state["saved_tf"] = tf_keys[6]
+if "saved_asset" not in st.session_state:
+    st.session_state["saved_asset"] = desk_opts[0]
+
 if st.session_state["chart_only_mode"]:
     st.markdown("""
     <style>
         .nav-bar { display: none !important; }
-        .block-container { padding-top: 0.45rem !important; padding-left: 1.1rem !important; padding-right: 1.1rem !important; max-width: 100% !important; }
+        .block-container { padding-top: 0.45rem !important; padding-left: 0.75rem !important; padding-right: 0.75rem !important; max-width: 100% !important; width: 100% !important; }
+        [data-testid="stAppViewContainer"] > .main { max-width: 100% !important; }
     </style>
     """, unsafe_allow_html=True)
     fs1, fs2, fs3 = st.columns([1.0, 1.3, 1.3])
     if fs1.button("← Exit Full-Screen", type="primary", use_container_width=True):
         st.session_state["chart_only_mode"] = False
         st.rerun()
-    tf_choice = fs2.selectbox("Window", list(TIMEFRAMES.keys()), index=1, label_visibility="collapsed")
-    focus_asset = fs3.selectbox("Desk", ["BTC/USD", "SOL/USD", "EUR/USD", "USD/JPY", "XAU/USD"], label_visibility="collapsed")
+    tf_choice = fs2.selectbox("Window", tf_keys, index=tf_keys.index(st.session_state["saved_tf"]), label_visibility="collapsed")
+    focus_asset = fs3.selectbox("Desk", desk_opts, index=desk_opts.index(st.session_state["saved_asset"]), label_visibility="collapsed")
+    st.session_state["saved_tf"] = tf_choice
+    st.session_state["saved_asset"] = focus_asset
     auto_refresh = False
 else:
     c1, c2, c3, c5 = st.columns([1.35, 1.25, 0.85, 0.80])
-    tf_choice = c1.selectbox("Analysis Window", list(TIMEFRAMES.keys()), index=6)
-    focus_asset = c2.selectbox("Benchmark Desk", ["BTC/USD", "SOL/USD", "EUR/USD", "USD/JPY", "XAU/USD"])
+    tf_choice = c1.selectbox("Analysis Window", tf_keys, index=tf_keys.index(st.session_state["saved_tf"]))
+    focus_asset = c2.selectbox("Benchmark Desk", desk_opts, index=desk_opts.index(st.session_state["saved_asset"]))
+    st.session_state["saved_tf"] = tf_choice
+    st.session_state["saved_asset"] = focus_asset
     with c3:
         st.markdown("<div class='desk-spacer'></div>", unsafe_allow_html=True)
         auto_refresh = st.toggle("LIVE STREAM (5S)", value=False)
@@ -164,10 +176,7 @@ if not is_vip and auto_refresh:
 
 try:
     health = requests.get(f"{API_BASE}/health", timeout=3).json()
-    try:
-        shield = requests.get(f"{API_BASE}/v1/shield", timeout=2).json()
-    except Exception:
-        shield = {"mlsi": 0.0, "status": "SAFE", "recommended_action": "EXECUTE", "contagion_desks": 0, "total_desks": 5}
+
     latest_df = pd.DataFrame(requests.get(f"{API_BASE}/v1/latest", headers=HEADERS, timeout=3).json().get("data", []))
     contagion_df = pd.DataFrame(requests.get(f"{API_BASE}/v1/contagion?limit=60", headers=HEADERS, timeout=3).json().get("contagion_events", []))
     hist_df = pd.DataFrame(requests.get(f"{API_BASE}/v1/history?minutes={TIMEFRAMES[tf_choice]}", headers=HEADERS, timeout=15).json().get("ticks", []))
@@ -198,9 +207,20 @@ try:
         if st.session_state["chart_only_mode"]:
             pass
         else:
-            mlsi_val = float(shield.get("mlsi", 0.0))
-            mlsi_status = shield.get("status", "SAFE")
-            mlsi_action = shield.get("recommended_action", "EXECUTE")
+            ratios = latest_df["spike_ratio"].astype(float).tolist()
+            avg_r = sum(ratios) / max(len(ratios), 1)
+            max_r = max(ratios) if ratios else 1.0
+            elev_cnt = sum(1 for r in ratios if r >= 1.50)
+            peak_c = min(100.0, max(0.0, (max_r - 0.85) / 2.65 * 100.0))
+            mean_c = min(100.0, max(0.0, (avg_r - 0.85) / 1.65 * 100.0))
+            breadth_c = (elev_cnt / max(len(ratios), 1)) * 100.0
+            mlsi_val = round(0.45 * peak_c + 0.35 * mean_c + 0.20 * breadth_c, 1)
+            if mlsi_val >= 65.0:
+                mlsi_status, mlsi_action = "TOXIC_PULLBACK", "PAUSE_EXECUTION"
+            elif mlsi_val >= 45.0:
+                mlsi_status, mlsi_action = "ELEVATED", "REDUCE_SIZE"
+            else:
+                mlsi_status, mlsi_action = "SAFE", "EXECUTE"
             if mlsi_status == "TOXIC_PULLBACK":
                 mlsi_col, mlsi_bg, mlsi_msg = "#FF3B5C", "rgba(255,59,92,0.08)", "PAUSE LARGE REBALANCES — MARKET MAKERS PULLING LIQUIDITY"
             elif mlsi_status == "ELEVATED":
@@ -332,7 +352,7 @@ try:
                 badge = f'<span style="color:#FF3B5C; font-weight:600;">PULLBACK {row["spike_ratio"]:.2f}x</span>' if is_alert else (f'<span style="color:#F59E0B;">TENSION {row["spike_ratio"]:.2f}x</span>' if row["spike_ratio"] > 1.25 else f'<span style="color:#38BDF8;">TIGHT {row["spike_ratio"]:.2f}x</span>')
                 cols[idx].markdown(f'<div class="{cls}"><div class="q-top"><span>{row["asset"]}</span><span>{row["stress_bps"]:.2f} BPS</span></div><div class="q-price">{p_fmt}</div><div class="q-bot"><span style="color:#64748B;">DISPERSION</span>{badge}</div></div>', unsafe_allow_html=True)
 
-        is_macro_regime = tf_choice in ["1M (MONTHLY REGIME)"]
+        is_macro_regime = (tf_choice in ["1M (MONTHLY REGIME)"]) and (not st.session_state["chart_only_mode"])
 
         if is_macro_regime:
             st.markdown(f'<div class="sec-hdr">{focus_asset} // Aggregated Basis-Point Spread Uncertainty Regime ({tf_choice})</div>', unsafe_allow_html=True)

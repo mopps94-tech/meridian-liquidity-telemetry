@@ -257,3 +257,70 @@ def get_cryptographic_proof(limit: int = 24):
         "latest_chain_hash": rows[0]["chain_hash"] if rows else None,
         "recent_attestations": rows
     }
+
+    if not desks:
+        return {
+            "protocol": "MERIDIAN-SHIELD-V1",
+            "status": "NO_DATA",
+            "safe_to_execute": False,
+            "recommended_action": "PAUSE_EXECUTION",
+            "mlsi": 100.0,
+            "desks": {}
+        }
+
+    now_ts = time.time()
+    age_sec = round(max(0.0, now_ts - latest_ts), 2)
+    ratios = [d["spike_ratio"] for d in desks.values()]
+    avg_ratio = sum(ratios) / len(ratios)
+    max_ratio = max(ratios)
+    elevated_count = sum(1 for d in desks.values() if d["is_elevated"])
+
+    peak_component = min(100.0, max(0.0, (max_ratio - 0.85) / 2.65 * 100.0))
+    mean_component = min(100.0, max(0.0, (avg_ratio - 0.85) / 1.65 * 100.0))
+    breadth_component = (elevated_count / len(desks)) * 100.0
+    global_mlsi = round(0.45 * peak_component + 0.35 * mean_component + 0.20 * breadth_component, 1)
+
+    eval_mlsi = global_mlsi
+    if target_asset:
+        norm = target_asset.upper().strip()
+        if norm in desks:
+            eval_mlsi = round(max(global_mlsi, desks[norm]["desk_mlsi"]), 1)
+
+    if age_sec > 30.0:
+        status = "STALE_TELEMETRY"
+        action = "PAUSE_EXECUTION"
+        safe = False
+    elif eval_mlsi >= max_mlsi:
+        status = "TOXIC_PULLBACK"
+        action = "PAUSE_EXECUTION"
+        safe = False
+    elif eval_mlsi >= 45.0:
+        status = "ELEVATED"
+        action = "REDUCE_SIZE"
+        safe = True
+    else:
+        status = "SAFE"
+        action = "EXECUTE"
+        safe = True
+
+    return {
+        "protocol": "MERIDIAN-SHIELD-V1",
+        "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+        "telemetry_age_sec": age_sec,
+        "mlsi": eval_mlsi,
+        "global_mlsi": global_mlsi,
+        "status": status,
+        "safe_to_execute": safe,
+        "recommended_action": action,
+        "threshold_mlsi": max_mlsi,
+        "contagion_desks": elevated_count,
+        "total_desks": len(desks),
+        "desks": desks
+    }
+
+@app.get("/v1/shield")
+def get_execution_shield(
+    asset: Optional[str] = Query(default=None, description="Optional desk filter e.g. BTC/USD"),
+    max_mlsi: float = Query(default=65.0, ge=10.0, le=100.0, description="Custom MLSI pause threshold")
+):
+    return compute_mlsi_snapshot(target_asset=asset, max_mlsi=max_mlsi)

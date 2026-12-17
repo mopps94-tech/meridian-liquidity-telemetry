@@ -231,13 +231,46 @@ try:
             if st.session_state.get("chart_only_mode", False):
                 st.markdown("<style>.block-container { max-width: 100% !important; padding-left: 0.65rem !important; padding-right: 0.65rem !important; }</style>", unsafe_allow_html=True)
 
+            recent_sub = sub.tail(5)
+            sweep_dir = "BALANCED QUOTE PULL"
+            sweep_col = "#94A3B8"
+            if len(recent_sub) >= 2:
+                mv_bps = (float(recent_sub["price"].iloc[-1]) - float(recent_sub["price"].iloc[0])) / max(float(recent_sub["price"].iloc[0]), 1e-9) * 10000.0
+                if mv_bps <= -2.0:
+                    sweep_dir, sweep_col = "DOWNSIDE BID VACUUM", "#FF3B5C"
+                elif mv_bps >= 2.0:
+                    sweep_dir, sweep_col = "UPSIDE ASK VACUUM", "#38BDF8"
+
+            spk_idx = sub.index[sub["spike_ratio"] >= 2.5].tolist()
+            n_shocks = 0
+            rev_hits = 0
+            for idx_pos in range(len(sub)):
+                if sub["spike_ratio"].iloc[idx_pos] >= 2.5 and idx_pos >= 3 and idx_pos + 5 < len(sub):
+                    n_shocks += 1
+                    s_dir = float(sub["price"].iloc[idx_pos]) - float(sub["price"].iloc[idx_pos - 3])
+                    p_dir = float(sub["price"].iloc[idx_pos + 5]) - float(sub["price"].iloc[idx_pos])
+                    if s_dir != 0 and (s_dir * p_dir) < 0:
+                        rev_hits += 1
+
+            if n_shocks > 0:
+                rev_rate = rev_hits / n_shocks
+                behavior_lbl = "SNAP-BACK REVERSION" if rev_rate >= 0.50 else "TREND CONTINUATION"
+                cons = max(rev_rate, 1.0 - rev_rate)
+                n_wt = min(1.0, n_shocks / 20.0)
+                conf_pct = round(min(96.0, max(25.0, cons * 100.0 * (0.55 + 0.45 * n_wt) + min(12.0, elev_cnt * 3.0))), 1)
+            else:
+                behavior_lbl = "BASELINE ABSORPTION"
+                conf_pct = 35.0
+
             st.markdown(f"""
             <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:0.75rem; background:{mlsi_bg}; border:1px solid {mlsi_col}; border-radius:6px; padding:0.7rem 1.05rem; margin-bottom:0.95rem;">
-                <div style="display:flex; align-items:center; gap:0.85rem;">
+                <div style="display:flex; flex-wrap:wrap; align-items:center; gap:0.75rem;">
                     <span style="font-family:'JetBrains Mono', monospace; font-size:0.72rem; font-weight:700; letter-spacing:0.1em; color:{mlsi_col}; background:#07090D; border:1px solid {mlsi_col}; padding:0.25rem 0.6rem; border-radius:4px;">MLSI // {mlsi_val:.1f} / 100</span>
                     <span style="font-family:'JetBrains Mono', monospace; font-size:0.82rem; font-weight:700; color:#F8FAFC;">{mlsi_status} ({mlsi_action})</span>
+                    <span style="font-family:'JetBrains Mono', monospace; font-size:0.72rem; font-weight:600; color:{sweep_col}; background:#07090D; border:1px solid #1E293B; padding:0.22rem 0.55rem; border-radius:4px;">FLOW: {sweep_dir}</span>
+                    <span style="font-family:'JetBrains Mono', monospace; font-size:0.72rem; font-weight:600; color:#E2E8F0; background:#07090D; border:1px solid #1E293B; padding:0.22rem 0.55rem; border-radius:4px;">{behavior_lbl} • CONFIDENCE: {conf_pct:.0f}% (N={n_shocks})</span>
                 </div>
-                <div style="font-family:'JetBrains Mono', monospace; font-size:0.74rem; color:#CBD5E1;">{mlsi_msg} • <span style="color:#64748B;">OPEN API: /v1/shield</span></div>
+                <div style="font-family:'JetBrains Mono', monospace; font-size:0.73rem; color:#CBD5E1;">{mlsi_msg} • <span style="color:#64748B;">/v1/shield</span></div>
             </div>
             """, unsafe_allow_html=True)
 
@@ -440,6 +473,11 @@ try:
                         st.rerun()
                 sub = sub.copy()
                 sub["local_ts"] = sub["timestamp"]
+                if focus_asset in ["EUR/USD", "USD/JPY", "XAU/USD"] and len(sub) > 10:
+                    wd = sub["local_ts"].dt.weekday
+                    hr = sub["local_ts"].dt.hour
+                    is_wknd_closed = ((wd == 4) & (hr >= 17)) | (wd == 5) | ((wd == 6) & (hr < 17))
+                    sub.loc[is_wknd_closed, ["price", "stress_bps"]] = np.nan
 
                 is_major = sub["spike_ratio"] >= maj_thresh
                 is_micro = (sub["spike_ratio"] >= 2.0) & (~is_major)

@@ -265,6 +265,10 @@ def get_cryptographic_proof(limit: int = 24):
             "safe_to_execute": False,
             "recommended_action": "PAUSE_EXECUTION",
             "mlsi": 100.0,
+            "sweep_direction": "UNKNOWN",
+            "post_shock_regime": "UNKNOWN",
+            "confidence_pct": 0.0,
+            "sample_size_n": 0,
             "desks": {}
         }
 
@@ -303,6 +307,56 @@ def get_cryptographic_proof(limit: int = 24):
         action = "EXECUTE"
         safe = True
 
+    lead_sym = target_asset.upper().strip() if (target_asset and target_asset.upper().strip() in desks) else max(desks.items(), key=lambda kv: kv[1]["spike_ratio"])[0]
+    sweep_direction = "BALANCED_QUOTE_PULL"
+    post_shock_regime = "MEAN_REVERSION_SNAPBACK"
+    sample_n = 0
+    confidence_pct = 35.0
+
+    try:
+        conn2 = sqlite3.connect(DB_PATH, timeout=5)
+        conn2.row_factory = sqlite3.Row
+        c2 = conn2.cursor()
+        c2.execute("""
+            SELECT open_price, close_price, max_spike_ratio
+            FROM minute_bars
+            WHERE asset = ?
+            ORDER BY minute_ts DESC
+            LIMIT 1440
+        """, (lead_sym,))
+        bars = [dict(r) for r in c2.fetchall()][::-1]
+        conn2.close()
+
+        if len(bars) >= 6:
+            recent = bars[-5:]
+            move_bps = (float(recent[-1]["close_price"]) - float(recent[0]["open_price"])) / max(float(recent[0]["open_price"]), 1e-9) * 10000.0
+            if move_bps <= -2.0:
+                sweep_direction = "DOWNSIDE_BID_VACUUM"
+            elif move_bps >= 2.0:
+                sweep_direction = "UPSIDE_ASK_VACUUM"
+
+            rev_hits = 0
+            for i in range(3, len(bars) - 5):
+                if float(bars[i]["max_spike_ratio"] or 1.0) >= 2.5:
+                    sample_n += 1
+                    pre_px = float(bars[i - 3]["close_price"])
+                    shock_px = float(bars[i]["close_price"])
+                    post_px = float(bars[i + 5]["close_price"])
+                    shock_dir = shock_px - pre_px
+                    post_dir = post_px - shock_px
+                    if shock_dir != 0 and (shock_dir * post_dir) < 0:
+                        rev_hits += 1
+
+            if sample_n > 0:
+                rev_rate = rev_hits / sample_n
+                post_shock_regime = "MEAN_REVERSION_SNAPBACK" if rev_rate >= 0.50 else "MOMENTUM_CONTINUATION"
+                directional_consistency = max(rev_rate, 1.0 - rev_rate)
+                n_weight = min(1.0, sample_n / 20.0)
+                cross_desk_bonus = min(12.0, elevated_count * 3.0)
+                confidence_pct = round(min(96.0, max(25.0, (directional_consistency * 100.0 * (0.55 + 0.45 * n_weight)) + cross_desk_bonus)), 1)
+    except Exception:
+        pass
+
     return {
         "protocol": "MERIDIAN-SHIELD-V1",
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
@@ -312,6 +366,11 @@ def get_cryptographic_proof(limit: int = 24):
         "status": status,
         "safe_to_execute": safe,
         "recommended_action": action,
+        "lead_desk": lead_sym,
+        "sweep_direction": sweep_direction,
+        "post_shock_regime": post_shock_regime,
+        "confidence_pct": confidence_pct,
+        "sample_size_n": sample_n,
         "threshold_mlsi": max_mlsi,
         "contagion_desks": elevated_count,
         "total_desks": len(desks),

@@ -526,17 +526,31 @@ try:
                     is_wknd_closed = ((wd == 4) & (hr >= 17)) | (wd == 5) | ((wd == 6) & (hr < 17))
                     sub.loc[is_wknd_closed, ["price", "stress_bps"]] = np.nan
 
-                is_major = sub["spike_ratio"] >= maj_thresh
-                is_micro = (sub["spike_ratio"] >= 2.0) & (~is_major)
-                bar_colors = np.where(is_major, "#FF3B5C", np.where(is_micro, "#F59E0B", "rgba(148, 163, 184, 0.12)"))
+                valid_bps = sub["stress_bps"].dropna()
+                bps_p98 = float(valid_bps.quantile(0.98)) if not valid_bps.empty else 3.0
+                bps_p90 = float(valid_bps.quantile(0.90)) if not valid_bps.empty else 1.5
+                med_bps = float(valid_bps.median()) if not valid_bps.empty else 0.1
+
+                is_major = (sub["spike_ratio"] >= maj_thresh) | (sub["stress_bps"] >= bps_p98)
+                is_micro = ((sub["spike_ratio"] >= 2.0) | (sub["stress_bps"] >= bps_p90)) & (~is_major)
+                bar_colors = np.where(is_major, "#FF3B5C", np.where(is_micro, "#F59E0B", "rgba(148, 163, 184, 0.18)"))
+                tier_lbl = np.where(is_major, "MAJOR LIQUIDITY SHOCK", np.where(is_micro, "ELEVATED QUOTE WIDENING", "NORMAL BOOK DEPTH"))
+                excess_bps = (sub["stress_bps"] - med_bps).clip(lower=0.0)
+
+                px_fmt = "%{y:,.4f}" if (not sub["price"].dropna().empty and float(sub["price"].dropna().iloc[-1]) < 10) else "%{y:,.2f}"
 
                 fig = make_subplots(specs=[[{"secondary_y": True}]])
                 fig.add_trace(
                     go.Bar(
                         x=sub["local_ts"], y=sub["stress_bps"], name="Spread Uncertainty (BPS)",
                         marker=dict(color=bar_colors, line=dict(width=0)),
-                        customdata=sub["spike_ratio"],
-                        hovertemplate="Spread: <b>%{y:.2f} BPS</b> (%{customdata:.2f}x)<extra></extra>"
+                        customdata=np.stack([sub["spike_ratio"], sub["price"], excess_bps, tier_lbl], axis=-1),
+                        hovertemplate=(
+                            "<b>%{customdata[3]}</b><br>"
+                            "Spread Width: <b>%{y:.2f} BPS</b> (+%{customdata[2]:.2f} vs median)<br>"
+                            "Shock Multiplier: <b>%{customdata[0]:.2f}x</b><br>"
+                            f"{focus_asset} Spot: <b>${px_fmt.replace('y', 'customdata[1]')}</b><extra></extra>"
+                        )
                     ),
                     secondary_y=False
                 )
@@ -544,7 +558,7 @@ try:
                     go.Scatter(
                         x=sub["local_ts"], y=sub["price"], name=f"{focus_asset} Price",
                         line=dict(color="#F8FAFC", width=2.0),
-                        hovertemplate="Price: <b>$%{y:,.2f}</b><extra></extra>"
+                        hovertemplate=f"{focus_asset} Spot: <b>${px_fmt}</b><extra></extra>"
                     ),
                     secondary_y=True
                 )
@@ -583,7 +597,7 @@ try:
                     init_range = [sub["local_ts"].max() - pd.Timedelta(hours=16), sub["local_ts"].max()]
                 fig.update_layout(
                     template="plotly_dark", paper_bgcolor="#0D1117", plot_bgcolor="#0D1117",
-                    height=840 if is_fs else 450, bargap=0.22, dragmode="pan",
+                    height=840 if is_fs else 450, bargap=0.04, dragmode="pan",
                     margin=dict(l=10, r=42, t=38, b=12),
                     legend=dict(orientation="h", y=1.13, x=0, font=dict(size=10)),
                     xaxis=dict(

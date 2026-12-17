@@ -384,13 +384,15 @@ try:
                 st.dataframe(pd.DataFrame(ledger_rows), use_container_width=True, hide_index=True)
 
             st.markdown('<div class="sec-hdr">Live Cross-Asset Order-Book Matrix</div>', unsafe_allow_html=True)
-            cols = st.columns(len(latest_df))
-            for idx, row in latest_df.iterrows():
+            cards_html = ['<div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(175px, 1fr)); gap:0.65rem; margin-bottom:0.6rem;">']
+            for _, row in latest_df.iterrows():
                 is_alert = row["spike_ratio"] >= 1.75
                 cls = "quote-card-alert" if is_alert else "quote-card"
                 p_fmt = f"${row['price']:,.4f}" if row["price"] < 10 else f"${row['price']:,.2f}"
                 badge = f'<span style="color:#FF3B5C; font-weight:600;">PULLBACK {row["spike_ratio"]:.2f}x</span>' if is_alert else (f'<span style="color:#F59E0B;">TENSION {row["spike_ratio"]:.2f}x</span>' if row["spike_ratio"] > 1.25 else f'<span style="color:#38BDF8;">TIGHT {row["spike_ratio"]:.2f}x</span>')
-                cols[idx].markdown(f'<div class="{cls}"><div class="q-top"><span>{row["asset"]}</span><span>{row["stress_bps"]:.2f} BPS</span></div><div class="q-price">{p_fmt}</div><div class="q-bot"><span style="color:#64748B;">DISPERSION</span>{badge}</div></div>', unsafe_allow_html=True)
+                cards_html.append(f'<div class="{cls}" style="margin-bottom:0;"><div class="q-top"><span>{row["asset"]}</span><span>{row["stress_bps"]:.2f} BPS</span></div><div class="q-price">{p_fmt}</div><div class="q-bot"><span style="color:#64748B;">DISPERSION</span>{badge}</div></div>')
+            cards_html.append('</div>')
+            st.markdown("".join(cards_html), unsafe_allow_html=True)
 
         if not st.session_state["chart_only_mode"] and len(sub) >= 10:
             sub_60 = sub.tail(60)
@@ -525,8 +527,23 @@ try:
                     if hdr_c2.button("⛶ Full Screen", key="enter_fs_btn", use_container_width=True):
                         st.session_state["chart_only_mode"] = True
                         st.rerun()
-                sub = sub.copy()
+                sub = sub.copy().sort_values("timestamp").reset_index(drop=True)
+                if TIMEFRAMES[tf_choice] > 1440 and len(sub) > 400:
+                    sub = (
+                        sub.set_index("timestamp")
+                        .resample("15min")
+                        .agg({"price": "last", "stress_bps": "max", "spike_ratio": "max"})
+                        .dropna(subset=["price"])
+                        .reset_index()
+                    )
                 sub["local_ts"] = sub["timestamp"]
+                if len(sub) > 2:
+                    gap_mask = sub["local_ts"].diff() > pd.Timedelta(minutes=5)
+                    if gap_mask.any():
+                        gap_rows = sub[gap_mask].copy()
+                        gap_rows["local_ts"] = gap_rows["local_ts"] - pd.Timedelta(minutes=1)
+                        gap_rows[["price", "stress_bps"]] = np.nan
+                        sub = pd.concat([sub, gap_rows], ignore_index=True).sort_values("local_ts").reset_index(drop=True)
                 if focus_asset in ["EUR/USD", "USD/JPY", "XAU/USD"] and len(sub) > 10:
                     wd = sub["local_ts"].dt.weekday
                     hr = sub["local_ts"].dt.hour
@@ -566,16 +583,21 @@ try:
                     ),
                     secondary_y=False
                 )
+                valid_px = sub["price"].dropna()
+                sc_mode = "lines+markers" if len(valid_px) <= 15 else "lines"
                 fig.add_trace(
                     go.Scatter(
                         x=sub["local_ts"], y=sub["price"], name=f"{focus_asset} Price",
+                        mode=sc_mode,
                         line=dict(color="#F8FAFC", width=2.0),
+                        marker=dict(size=6, color="#38BDF8"),
+                        connectgaps=False,
                         hovertemplate=f"{focus_asset} Spot: <b>${px_fmt}</b><extra></extra>"
                     ),
                     secondary_y=True
                 )
 
-                if not sub.empty:
+                if not sub.empty and TIMEFRAMES[tf_choice] <= 2880:
                     unique_dates = sub["local_ts"].dt.date.unique()
                     t_min, t_max = sub["local_ts"].min(), sub["local_ts"].max()
                     if TIMEFRAMES[tf_choice] <= 2880:
@@ -603,7 +625,8 @@ try:
                         secondary_y=False
                     )
 
-                max_bps = float(sub["stress_bps"].max()) if not sub.empty else 1.0
+                raw_max_bps = float(sub["stress_bps"].dropna().max()) if not sub["stress_bps"].dropna().empty else 1.0
+                max_bps = raw_max_bps if (np.isfinite(raw_max_bps) and raw_max_bps > 0) else 1.0
                 init_range = None
                 fig.update_layout(
                     template="plotly_dark", paper_bgcolor="#0D1117", plot_bgcolor="#0D1117",

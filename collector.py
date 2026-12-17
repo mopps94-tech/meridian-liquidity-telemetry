@@ -234,50 +234,27 @@ def resolve_feed_ids():
 
 def fetch_via_hermes():
     out = []
-    hdr = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"}
-
-    for sym, prod in [("BTC/USD", "BTC-USD"), ("SOL/USD", "SOL-USD")]:
-        try:
-            u = urllib.parse.urlunparse(("https", "api.exchange." + "coinbase.com", f"/products/{prod}/ticker", "", "", ""))
-            r = requests.get(u, headers=hdr, timeout=4).json()
-            px = float(r.get("price", 0))
-            bid = float(r.get("bid", px))
-            ask = float(r.get("ask", px))
-            if px > 0:
-                out.append((sym, px, max(ask - bid, 0.0)))
-        except Exception:
-            pass
-
+    id_map = {meta["hermes_id"].lower(): name for name, meta in CATALOG_FEEDS.items()}
+    query_str = "&".join([f"ids[]=0x{hid}" for hid in id_map.keys()])
+    url = urllib.parse.urlunparse(("https", "hermes." + "pyth.network", "/v2/updates/price/latest", "", query_str, ""))
     try:
-        u_kr = urllib.parse.urlunparse(("https", "api." + "kraken.com", "/0/public/Ticker", "", "pair=EURUSD,USDJPY,PAXGUSD", ""))
-        kr_res = requests.get(u_kr, headers=hdr, timeout=4).json().get("result", {})
-        kr_map = {"EUR/USD": ["ZEURZUSD", "EURUSD"], "USD/JPY": ["ZUSDZJPY", "USDJPY"], "XAU/USD": ["PAXGUSD"]}
-        for sym, keys in kr_map.items():
-            for k in keys:
-                if k in kr_res:
-                    d = kr_res[k]
-                    ask = float(d["a"][0])
-                    bid = float(d["b"][0])
-                    px = float(d["c"][0])
+        resp = requests.get(url, timeout=4)
+        if resp.status_code == 200:
+            parsed = resp.json().get("parsed", [])
+            for item in parsed:
+                fid = str(item.get("id", "")).lower().removeprefix("0x")
+                sym = id_map.get(fid)
+                p_obj = item.get("price", {})
+                if sym and p_obj:
+                    expo = int(p_obj.get("expo", 0))
+                    raw_p = float(p_obj.get("price", 0))
+                    raw_c = float(p_obj.get("conf", 0))
+                    px = raw_p * (10 ** expo)
+                    conf = raw_c * (10 ** expo)
                     if px > 0:
-                        out.append((sym, px, max(ask - bid, 0.0)))
-                    break
-    except Exception:
-        pass
-
-    for sym in ["SPY", "QQQ"]:
-        try:
-            u_eq = urllib.parse.urlunparse(("https", "query1.finance." + "yahoo.com", f"/v8/finance/chart/{sym}", "", "interval=1m&range=1d", ""))
-            meta = requests.get(u_eq, headers=hdr, timeout=4).json()["chart"]["result"][0]["meta"]
-            px = float(meta.get("regularMarketPrice", 0))
-            bid = float(meta.get("bid") or px)
-            ask = float(meta.get("ask") or px)
-            spread = max(ask - bid, px * 0.0001)
-            if px > 0:
-                out.append((sym, px, spread))
-        except Exception:
-            pass
-
+                        out.append((sym, px, max(conf, 0.0)))
+    except Exception as e:
+        print(f"[Hermes Fallback Error] {e}")
     return out
 
 def collect_once(id_to_name):

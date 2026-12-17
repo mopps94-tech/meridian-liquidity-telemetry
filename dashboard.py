@@ -164,6 +164,10 @@ if not is_vip and auto_refresh:
 
 try:
     health = requests.get(f"{API_BASE}/health", timeout=3).json()
+    try:
+        shield = requests.get(f"{API_BASE}/v1/shield", timeout=2).json()
+    except Exception:
+        shield = {"mlsi": 0.0, "status": "SAFE", "recommended_action": "EXECUTE", "contagion_desks": 0, "total_desks": 5}
     latest_df = pd.DataFrame(requests.get(f"{API_BASE}/v1/latest", headers=HEADERS, timeout=3).json().get("data", []))
     contagion_df = pd.DataFrame(requests.get(f"{API_BASE}/v1/contagion?limit=60", headers=HEADERS, timeout=3).json().get("contagion_events", []))
     hist_df = pd.DataFrame(requests.get(f"{API_BASE}/v1/history?minutes={TIMEFRAMES[tf_choice]}", headers=HEADERS, timeout=15).json().get("ticks", []))
@@ -194,6 +198,29 @@ try:
         if st.session_state["chart_only_mode"]:
             pass
         else:
+            mlsi_val = float(shield.get("mlsi", 0.0))
+            mlsi_status = shield.get("status", "SAFE")
+            mlsi_action = shield.get("recommended_action", "EXECUTE")
+            if mlsi_status == "TOXIC_PULLBACK":
+                mlsi_col, mlsi_bg, mlsi_msg = "#FF3B5C", "rgba(255,59,92,0.08)", "PAUSE LARGE REBALANCES — MARKET MAKERS PULLING LIQUIDITY"
+            elif mlsi_status == "ELEVATED":
+                mlsi_col, mlsi_bg, mlsi_msg = "#F59E0B", "rgba(245,158,11,0.08)", "SLICE ORDERS / USE PASSIVE LIMITS — SPREADS WIDENING"
+            else:
+                mlsi_col, mlsi_bg, mlsi_msg = "#10B981", "rgba(16,185,129,0.07)", "OPTIMAL EXECUTION WINDOW — DEEP RESTING ORDER-BOOK LIQUIDITY"
+
+            if st.session_state.get("chart_only_mode", False):
+                st.markdown("<style>.block-container { max-width: 100% !important; padding-left: 0.65rem !important; padding-right: 0.65rem !important; }</style>", unsafe_allow_html=True)
+
+            st.markdown(f"""
+            <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:0.75rem; background:{mlsi_bg}; border:1px solid {mlsi_col}; border-radius:6px; padding:0.7rem 1.05rem; margin-bottom:0.95rem;">
+                <div style="display:flex; align-items:center; gap:0.85rem;">
+                    <span style="font-family:'JetBrains Mono', monospace; font-size:0.72rem; font-weight:700; letter-spacing:0.1em; color:{mlsi_col}; background:#07090D; border:1px solid {mlsi_col}; padding:0.25rem 0.6rem; border-radius:4px;">MLSI // {mlsi_val:.1f} / 100</span>
+                    <span style="font-family:'JetBrains Mono', monospace; font-size:0.82rem; font-weight:700; color:#F8FAFC;">{mlsi_status} ({mlsi_action})</span>
+                </div>
+                <div style="font-family:'JetBrains Mono', monospace; font-size:0.74rem; color:#CBD5E1;">{mlsi_msg} • <span style="color:#64748B;">OPEN API: /v1/shield</span></div>
+            </div>
+            """, unsafe_allow_html=True)
+
             st.markdown(f"""
             <div class="intel-grid">
                 <div class="intel-box">
@@ -420,17 +447,18 @@ try:
                 if not sub.empty:
                     unique_dates = sub["local_ts"].dt.date.unique()
                     t_min, t_max = sub["local_ts"].min(), sub["local_ts"].max()
-                    for d in unique_dates:
-                        lon_open = pd.Timestamp(f"{d} 03:00:00", tz=LOCAL_TZ)
-                        ny_open = pd.Timestamp(f"{d} 09:30:00", tz=LOCAL_TZ)
-                        if t_min <= lon_open <= t_max:
-                            fig.add_vline(x=lon_open.timestamp() * 1000, line_width=1, line_dash="dot", line_color="rgba(245, 158, 11, 0.45)")
-                            if TIMEFRAMES[tf_choice] <= 720:
-                                fig.add_annotation(x=lon_open, y=1.0, yref="paper", text="LON 03:00", showarrow=False, font=dict(color="#F59E0B", size=9), yanchor="bottom")
-                        if t_min <= ny_open <= t_max:
-                            fig.add_vline(x=ny_open.timestamp() * 1000, line_width=1.2, line_dash="dash", line_color="rgba(56, 189, 248, 0.75)")
-                            if TIMEFRAMES[tf_choice] <= 1440:
-                                fig.add_annotation(x=ny_open, y=1.0, yref="paper", text="NY 09:30", showarrow=False, font=dict(color="#38BDF8", size=9), yanchor="bottom")
+                    if TIMEFRAMES[tf_choice] <= 2880:
+                        for d in unique_dates:
+                            lon_open = pd.Timestamp(f"{d} 03:00:00", tz=LOCAL_TZ)
+                            ny_open = pd.Timestamp(f"{d} 09:30:00", tz=LOCAL_TZ)
+                            if t_min <= lon_open <= t_max:
+                                fig.add_vline(x=lon_open.timestamp() * 1000, line_width=1, line_dash="dot", line_color="rgba(245, 158, 11, 0.45)")
+                                if TIMEFRAMES[tf_choice] <= 720:
+                                    fig.add_annotation(x=lon_open, y=1.0, yref="paper", text="LON 03:00", showarrow=False, font=dict(color="#F59E0B", size=9), yanchor="bottom")
+                            if t_min <= ny_open <= t_max:
+                                fig.add_vline(x=ny_open.timestamp() * 1000, line_width=1.2, line_dash="dash", line_color="rgba(56, 189, 248, 0.75)")
+                                if TIMEFRAMES[tf_choice] <= 1440:
+                                    fig.add_annotation(x=ny_open, y=1.0, yref="paper", text="NY 09:30", showarrow=False, font=dict(color="#38BDF8", size=9), yanchor="bottom")
 
                     peak_row = sub.loc[sub["stress_bps"].idxmax()]
                     peak_time_str = peak_row["local_ts"].strftime("%I:%M %p")
@@ -445,21 +473,62 @@ try:
                     )
 
                 max_bps = float(sub["stress_bps"].max()) if not sub.empty else 1.0
+                init_range = None
+                if not sub.empty and TIMEFRAMES[tf_choice] > 1440:
+                    init_range = [sub["local_ts"].max() - pd.Timedelta(hours=16), sub["local_ts"].max()]
                 fig.update_layout(
                     template="plotly_dark", paper_bgcolor="#0D1117", plot_bgcolor="#0D1117",
-                    height=820 if is_fs else 430, bargap=0.08, dragmode="pan",
+                    height=840 if is_fs else 450, bargap=0.22, dragmode="pan",
                     margin=dict(l=10, r=42, t=38, b=12),
                     legend=dict(orientation="h", y=1.13, x=0, font=dict(size=10)),
                     xaxis=dict(
-                        showgrid=True, gridcolor="#161C26", tickformat="%b %d" if TIMEFRAMES[tf_choice] > 1440 else "%I:%M %p", nticks=6, fixedrange=False,
+                        range=init_range,
+                        showgrid=True, gridcolor="#161C26", tickformat="%b %d %I:%M %p" if TIMEFRAMES[tf_choice] > 1440 else "%I:%M %p", nticks=7, fixedrange=False,
                         hoverformat="%b %d, %I:%M %p EST", showspikes=True, spikemode="across",
-                        spikesnap="cursor", spikecolor="rgba(148, 163, 184, 0.4)", spikethickness=1
+                        spikesnap="cursor", spikecolor="rgba(148, 163, 184, 0.4)", spikethickness=1,
+                        rangeslider=dict(visible=True, thickness=0.04, bgcolor="#07090D", bordercolor="#161C26")
                     ),
                     hovermode="x unified"
                 )
                 fig.update_yaxes(title_text="Spread (BPS)", showgrid=False, range=[0, max_bps * 1.45], fixedrange=True, secondary_y=False)
                 fig.update_yaxes(title_text=None, showgrid=True, gridcolor="#161C26", fixedrange=True, secondary_y=True)
                 st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False, "scrollZoom": True})
+
+                if not is_fs and not sub.empty:
+                    st.markdown('<div class="sec-hdr">Institutional & Student-Managed Fund (SMIF) Best-Execution Simulator</div>', unsafe_allow_html=True)
+                    sim_c1, sim_c2 = st.columns([1.35, 2.65])
+                    presets = {
+                        "$100K — SMIF Tactical Tranche ($7M Fund)": 100_000,
+                        "$350K — SMIF Weekly Rebalance (5% of $7M)": 350_000,
+                        "$700K — SMIF Sector Rotation (10% of $7M)": 700_000,
+                        "$5.0M — Endowment Sleeve Allocation ($1B Fund)": 5_000_000,
+                        "$15.0M — Institutional Macro Rebalance ($1B Fund)": 15_000_000,
+                    }
+                    choice_label = sim_c1.selectbox("Portfolio Execution Slice", list(presets.keys()), index=1, label_visibility="collapsed")
+                    notional = presets[choice_label]
+                    toxic_bars = sub[sub["spike_ratio"] >= 2.0]
+                    calm_bars = sub[sub["spike_ratio"] < 2.0]
+                    avg_toxic_bps = float(toxic_bars["stress_bps"].mean()) if not toxic_bars.empty else float(sub["stress_bps"].max())
+                    avg_calm_bps = float(calm_bars["stress_bps"].mean()) if not calm_bars.empty else float(sub["stress_bps"].median())
+                    saved_bps = max(avg_toxic_bps - avg_calm_bps, 0.0)
+                    saved_usd = notional * (saved_bps / 10_000.0)
+                    toxic_pct = (len(toxic_bars) / max(len(sub), 1)) * 100.0
+                    sim_c2.markdown(f"""
+                    <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:0.75rem; background:#0D1117; border:1px solid #1B2230; border-radius:6px; padding:0.65rem 0.9rem;">
+                        <div>
+                            <div style="font-size:0.62rem; color:#64748B; text-transform:uppercase; letter-spacing:0.08em;">Toxic Spread Cost ({focus_asset})</div>
+                            <div style="font-family:'JetBrains Mono', monospace; font-size:0.95rem; font-weight:700; color:#FF3B5C;">{avg_toxic_bps:.2f} BPS <span style="font-size:0.7rem; color:#94A3B8;">vs {avg_calm_bps:.2f} calm</span></div>
+                        </div>
+                        <div>
+                            <div style="font-size:0.62rem; color:#64748B; text-transform:uppercase; letter-spacing:0.08em;">Avoidable Implementation Shortfall</div>
+                            <div style="font-family:'JetBrains Mono', monospace; font-size:0.95rem; font-weight:700; color:#10B981;">+${saved_usd:,.2f} <span style="font-size:0.7rem; color:#94A3B8;">({saved_bps:.2f} BPS saved)</span></div>
+                        </div>
+                        <div>
+                            <div style="font-size:0.62rem; color:#64748B; text-transform:uppercase; letter-spacing:0.08em;">Toxic Window Frequency ({tf_choice})</div>
+                            <div style="font-family:'JetBrains Mono', monospace; font-size:0.95rem; font-weight:700; color:#38BDF8;">{len(toxic_bars):,} mins <span style="font-size:0.7rem; color:#94A3B8;">({toxic_pct:.1f}% of tape)</span></div>
+                        </div>
+                    </div>
+                    """, unsafe_allow_html=True)
 
             if not is_fs:
                 if right_col is None:

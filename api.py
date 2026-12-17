@@ -383,3 +383,80 @@ def get_execution_shield(
     max_mlsi: float = Query(default=65.0, ge=10.0, le=100.0, description="Custom MLSI pause threshold")
 ):
     return compute_mlsi_snapshot(target_asset=asset, max_mlsi=max_mlsi)
+
+@app.get("/v1/anchor")
+def get_liquidity_anchor(
+    window_minutes: int = Query(default=60, ge=15, le=1440, description="Rolling lookback for Liquidity-Weighted Fair Value")
+):
+    conn = sqlite3.connect(DB_PATH, timeout=5)
+    conn.row_factory = sqlite3.Row
+    cur = conn.cursor()
+    anchors = {}
+
+    for sym in SHIELD_DESKS:
+        cur.execute("""
+            SELECT close_price, avg_stress_bps, max_spike_ratio
+            FROM minute_bars
+            WHERE asset = ?
+            ORDER BY minute_ts DESC
+            LIMIT 1440
+        """, (sym,))
+        rows = [dict(r) for r in cur.fetchall()][::-1]
+        if len(rows) < 10:
+            continue
+
+        spot = float(rows[-1]["close_price"])
+        sub = rows[-min(window_minutes, len(rows)):]
+        weights = [1.0 / max(float(r["avg_stress_bps"] or 0.1), 0.01) ** 2 for r in sub]
+        w_sum = sum(weights)
+        lwfv = sum(float(r["close_price"]) * w for r, w in zip(sub, weights)) / w_sum
+
+        mean_px = sum(float(r["close_price"]) for r in sub) / len(sub)
+        var_px = sum((float(r["close_price"]) - mean_px) ** 2 for r in sub) / max(len(sub) - 1, 1)
+        std_px = max(var_px ** 0.5, spot * 1e-5)
+        z_score = round((spot - lwfv) / std_px, 2)
+        disloc_bps = round((spot - lwfv) / max(lwfv, 1e-9) * 10000.0, 2)
+
+        decay_times = []
+        i = 0
+        while i < len(rows) - 1:
+            if float(rows[i]["max_spike_ratio"] or 1.0) >= 2.25:
+                peak_r = float(rows[i]["max_spike_ratio"])
+                half_target = 1.0 + (peak_r - 1.0) * 0.5
+                for j in range(i + 1, min(i + 60, len(rows))):
+                    if float(rows[j]["max_spike_ratio"] or 1.0) <= half_target:
+                        decay_times.append(j - i)
+                        break
+                i += 5
+            else:
+                i += 1
+
+        decay_times.sort()
+        half_life_mins = float(decay_times[len(decay_times) // 2]) if decay_times else 2.0
+
+        if z_score <= -1.75:
+            state = "OVERSOLD_BELOW_ANCHOR"
+        elif z_score >= 1.75:
+            state = "OVEREXTENDED_ABOVE_ANCHOR"
+        else:
+            state = "ANCHORED_EQUILIBRIUM"
+
+        dec = 4 if spot < 10 else 2
+        anchors[sym] = {
+            "spot_price": round(spot, dec),
+            "liquidity_weighted_fair_value": round(lwfv, dec),
+            "dislocation_bps": disloc_bps,
+            "dislocation_z": z_score,
+            "anchor_state": state,
+            "spread_half_life_mins": half_life_mins,
+            "shocks_sampled_24h": len(decay_times)
+        }
+
+    conn.close()
+    return {
+        "protocol": "MERIDIAN-ANCHOR-V1",
+        "description": "Inverse-spread-variance weighted fair value & empirical spread normalization half-life",
+        "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+        "window_minutes": window_minutes,
+        "desks": anchors
+    }

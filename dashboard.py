@@ -385,6 +385,53 @@ try:
                 badge = f'<span style="color:#FF3B5C; font-weight:600;">PULLBACK {row["spike_ratio"]:.2f}x</span>' if is_alert else (f'<span style="color:#F59E0B;">TENSION {row["spike_ratio"]:.2f}x</span>' if row["spike_ratio"] > 1.25 else f'<span style="color:#38BDF8;">TIGHT {row["spike_ratio"]:.2f}x</span>')
                 cols[idx].markdown(f'<div class="{cls}"><div class="q-top"><span>{row["asset"]}</span><span>{row["stress_bps"]:.2f} BPS</span></div><div class="q-price">{p_fmt}</div><div class="q-bot"><span style="color:#64748B;">DISPERSION</span>{badge}</div></div>', unsafe_allow_html=True)
 
+        if not st.session_state["chart_only_mode"] and len(sub) >= 10:
+            sub_60 = sub.tail(60)
+            w_arr = 1.0 / np.maximum(sub_60["stress_bps"].astype(float).values, 0.01) ** 2
+            lwfv_val = float(np.sum(sub_60["price"].astype(float).values * w_arr) / np.sum(w_arr))
+            spot_now = float(sub_60["price"].iloc[-1])
+            std_60 = max(float(sub_60["price"].astype(float).std()), spot_now * 1e-5)
+            z_disloc = (spot_now - lwfv_val) / std_60
+            bps_disloc = (spot_now - lwfv_val) / max(lwfv_val, 1e-9) * 10000.0
+
+            hl_list = []
+            sr_vals = sub["spike_ratio"].astype(float).values
+            idx_k = 0
+            while idx_k < len(sr_vals) - 1:
+                if sr_vals[idx_k] >= 2.25:
+                    target_r = 1.0 + (sr_vals[idx_k] - 1.0) * 0.5
+                    for fwd_k in range(idx_k + 1, min(idx_k + 60, len(sr_vals))):
+                        if sr_vals[fwd_k] <= target_r:
+                            hl_list.append(fwd_k - idx_k)
+                            break
+                    idx_k += 5
+                else:
+                    idx_k += 1
+            hl_med = float(np.median(hl_list)) if hl_list else 2.0
+            p_dec = 4 if spot_now < 10 else 2
+            z_col = "#FF3B5C" if abs(z_disloc) >= 2.0 else ("#F59E0B" if abs(z_disloc) >= 1.25 else "#10B981")
+
+            st.markdown(f"""
+            <div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:0.75rem; background:#0D1117; border:1px solid #1B2230; border-left:3px solid #38BDF8; border-radius:6px; padding:0.65rem 0.95rem; margin-top:0.75rem; margin-bottom:0.85rem;">
+                <div>
+                    <div style="font-size:0.62rem; color:#64748B; text-transform:uppercase; letter-spacing:0.08em;">Liquidity-Weighted Fair Value ({focus_asset})</div>
+                    <div style="font-family:'JetBrains Mono', monospace; font-size:0.95rem; font-weight:700; color:#F8FAFC;">${lwfv_val:,.{p_dec}f} <span style="font-size:0.7rem; color:#64748B;">60m calm anchor</span></div>
+                </div>
+                <div>
+                    <div style="font-size:0.62rem; color:#64748B; text-transform:uppercase; letter-spacing:0.08em;">Anchor Dislocation (Z-Score)</div>
+                    <div style="font-family:'JetBrains Mono', monospace; font-size:0.95rem; font-weight:700; color:{z_col};">{z_disloc:+.2f}σ <span style="font-size:0.7rem; color:#94A3B8;">({bps_disloc:+.1f} BPS vs spot)</span></div>
+                </div>
+                <div>
+                    <div style="font-size:0.62rem; color:#64748B; text-transform:uppercase; letter-spacing:0.08em;">Spread Normalization Half-Life</div>
+                    <div style="font-family:'JetBrains Mono', monospace; font-size:0.95rem; font-weight:700; color:#38BDF8;">{hl_med:.1f} mins <span style="font-size:0.7rem; color:#94A3B8;">({len(hl_list)} shocks sampled)</span></div>
+                </div>
+                <div>
+                    <div style="font-size:0.62rem; color:#64748B; text-transform:uppercase; letter-spacing:0.08em;">Open Anchor Primitive</div>
+                    <div style="font-family:'JetBrains Mono', monospace; font-size:0.85rem; font-weight:600; color:#CBD5E1; margin-top:2px;">GET /v1/anchor</div>
+                </div>
+            </div>
+            """, unsafe_allow_html=True)
+
         is_macro_regime = (tf_choice in ["1M (MONTHLY REGIME)"]) and (not st.session_state["chart_only_mode"])
 
         if is_macro_regime:

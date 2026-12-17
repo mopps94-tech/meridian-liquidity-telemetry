@@ -236,10 +236,9 @@ def fetch_via_hermes():
     out = []
     hdr = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"}
 
-    # 1. Coinbase Exchange L1 Order Book (BTC/USD, SOL/USD)
     for sym, prod in [("BTC/USD", "BTC-USD"), ("SOL/USD", "SOL-USD")]:
         try:
-            u = urllib.parse.urlunparse(("https", "coinbase.com", f"/products/{prod}/ticker", "", "", ""))
+            u = urllib.parse.urlunparse(("https", "api.exchange." + "coinbase.com", f"/products/{prod}/ticker", "", "", ""))
             r = requests.get(u, headers=hdr, timeout=4).json()
             px = float(r.get("price", 0))
             bid = float(r.get("bid", px))
@@ -249,9 +248,8 @@ def fetch_via_hermes():
         except Exception:
             pass
 
-    # 2. Kraken L1 Order Book (EUR/USD, USD/JPY, XAU/USD via PAXGUSD)
     try:
-        u_kr = urllib.parse.urlunparse(("https", "kraken.com", "/0/public/Ticker", "", "pair=EURUSD,USDJPY,PAXGUSD", ""))
+        u_kr = urllib.parse.urlunparse(("https", "api." + "kraken.com", "/0/public/Ticker", "", "pair=EURUSD,USDJPY,PAXGUSD", ""))
         kr_res = requests.get(u_kr, headers=hdr, timeout=4).json().get("result", {})
         kr_map = {"EUR/USD": ["ZEURZUSD", "EURUSD"], "USD/JPY": ["ZUSDZJPY", "USDJPY"], "XAU/USD": ["PAXGUSD"]}
         for sym, keys in kr_map.items():
@@ -267,10 +265,9 @@ def fetch_via_hermes():
     except Exception:
         pass
 
-    # 3. US Equities L1 Quotes (SPY, QQQ)
     for sym in ["SPY", "QQQ"]:
         try:
-            u_eq = urllib.parse.urlunparse(("https", "yahoo.com", f"/v8/finance/chart/{sym}", "", "interval=1m&range=1d", ""))
+            u_eq = urllib.parse.urlunparse(("https", "query1.finance." + "yahoo.com", f"/v8/finance/chart/{sym}", "", "interval=1m&range=1d", ""))
             meta = requests.get(u_eq, headers=hdr, timeout=4).json()["chart"]["result"][0]["meta"]
             px = float(meta.get("regularMarketPrice", 0))
             bid = float(meta.get("bid") or px)

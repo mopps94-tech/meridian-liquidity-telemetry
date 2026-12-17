@@ -174,12 +174,19 @@ if not is_vip and auto_refresh:
     st.toast("5s Live Stream requires an active Pro Access key.")
     auto_refresh = False
 
-try:
-    health = requests.get(f"{API_BASE}/health", timeout=3).json()
+@st.cache_data(ttl=10, show_spinner=False)
+def fetch_telemetry_bundle(mins: int):
+    h = requests.get(f"{API_BASE}/health", timeout=8).json()
+    lat = requests.get(f"{API_BASE}/v1/latest", headers=HEADERS, timeout=8).json().get("data", [])
+    ctg = requests.get(f"{API_BASE}/v1/contagion?limit=60", headers=HEADERS, timeout=8).json().get("contagion_events", [])
+    hst = requests.get(f"{API_BASE}/v1/history?minutes={mins}", headers=HEADERS, timeout=15).json().get("ticks", [])
+    return h, lat, ctg, hst
 
-    latest_df = pd.DataFrame(requests.get(f"{API_BASE}/v1/latest", headers=HEADERS, timeout=3).json().get("data", []))
-    contagion_df = pd.DataFrame(requests.get(f"{API_BASE}/v1/contagion?limit=60", headers=HEADERS, timeout=3).json().get("contagion_events", []))
-    hist_df = pd.DataFrame(requests.get(f"{API_BASE}/v1/history?minutes={TIMEFRAMES[tf_choice]}", headers=HEADERS, timeout=15).json().get("ticks", []))
+try:
+    health, _lat_raw, _ctg_raw, _hst_raw = fetch_telemetry_bundle(TIMEFRAMES[tf_choice])
+    latest_df = pd.DataFrame(_lat_raw)
+    contagion_df = pd.DataFrame(_ctg_raw)
+    hist_df = pd.DataFrame(_hst_raw)
 
     if not latest_df.empty and not hist_df.empty:
         hist_df["timestamp"] = pd.to_datetime(hist_df["timestamp"], utc=True).dt.tz_convert(LOCAL_TZ)

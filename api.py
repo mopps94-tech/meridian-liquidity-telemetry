@@ -58,25 +58,34 @@ def verify_key(x_api_key: Optional[str]):
     if not row or row["status"] != "active":
         raise HTTPException(status_code=401, detail="Invalid or inactive X-API-Key")
 
+KNOWN_DESKS = ["BTC/USD", "EUR/USD", "SOL/USD", "USD/JPY", "XAU/USD"]
+
+def ensure_fast_indexes():
+    try:
+        with get_db() as conn:
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_ticks_asset_id ON liquidity_ticks(asset, id DESC)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_bars_asset_ts ON minute_bars(asset, minute_ts DESC)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_bars_spike_ts ON minute_bars(spike_ticks, minute_ts DESC)")
+    except Exception:
+        pass
+
+ensure_fast_indexes()
+
 @app.get("/health")
 def health():
     with get_db() as conn:
-        assets = [r["asset"] for r in conn.execute("SELECT DISTINCT asset FROM liquidity_ticks").fetchall()]
-        total_ticks = conn.execute("SELECT COUNT(*) as c FROM liquidity_ticks").fetchone()["c"]
-        bar_count = 0
-        try:
-            bar_count = conn.execute("SELECT COUNT(*) as c FROM minute_bars").fetchone()["c"]
-        except Exception:
-            pass
-    return {"status": "online", "assets": assets, "total_ticks_stored": total_ticks, "permanent_minute_bars": bar_count}
+        r_tick = conn.execute("SELECT MAX(id) as c FROM liquidity_ticks").fetchone()
+        total_ticks = int(r_tick["c"] or 0) if r_tick else 0
+        r_bar = conn.execute("SELECT MAX(rowid) as c FROM minute_bars").fetchone()
+        bar_count = int(r_bar["c"] or 0) if r_bar else 0
+    return {"status": "online", "assets": KNOWN_DESKS, "total_ticks_stored": total_ticks, "permanent_minute_bars": bar_count}
 
 @app.get("/v1/latest")
 def latest(x_api_key: Optional[str] = Header(None)):
     verify_key(x_api_key)
     results = []
     with get_db() as conn:
-        assets = [r["asset"] for r in conn.execute("SELECT DISTINCT asset FROM liquidity_ticks").fetchall()]
-        for asset in sorted(assets):
+        for asset in KNOWN_DESKS:
             row = conn.execute(
                 "SELECT timestamp, asset, price, conf, stress_bps, spike_ratio, is_spike "
                 "FROM liquidity_ticks WHERE asset = ? ORDER BY id DESC LIMIT 1",
@@ -108,7 +117,7 @@ def contagion_waves(limit: int = Query(25, ge=1, le=200), x_api_key: Optional[st
                    ROUND(AVG(max_spike_ratio), 2) AS avg_peak_mult,
                    ROUND(MAX(volatility_bps), 2) AS max_vol_bps
             FROM minute_bars
-            WHERE spike_ticks > 0
+            WHERE spike_ticks > 0 AND minute_ts >= datetime('now', '-3 days')
             GROUP BY minute_ts
             HAVING COUNT(DISTINCT asset) >= 2
             ORDER BY minute_ts DESC

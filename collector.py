@@ -233,26 +233,54 @@ def resolve_feed_ids():
     return {meta["lazer_id"]: name for name, meta in CATALOG_FEEDS.items()}
 
 def fetch_via_hermes():
-    hermes_to_name = {meta["hermes_id"]: name for name, meta in CATALOG_FEEDS.items()}
-    params = [("ids[]", hid) for hid in hermes_to_name.keys()]
-    url = urllib.parse.urlunparse(("https", "hermes.pyth." + "network", "/v2/updates/price/latest", "", "", ""))
-    resp = requests.get(url, params=params, timeout=6)
-    resp.raise_for_status()
-    parsed = resp.json().get("parsed", [])
     out = []
-    for item in parsed:
-        hid = item.get("id", "").lower().removeprefix("0x")
-        name = hermes_to_name.get(hid)
-        if not name:
-            continue
-        p_obj = item.get("price", {})
-        expo = int(p_obj.get("expo", -8))
-        scale = 10 ** expo
-        price = float(p_obj.get("price", 0)) * scale
-        conf = float(p_obj.get("conf", 0)) * scale
-        spread = max(conf * 2.0, 0.0)
-        if price > 0:
-            out.append((name, price, spread))
+    hdr = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"}
+
+    # 1. Coinbase Exchange L1 Order Book (BTC/USD, SOL/USD)
+    for sym, prod in [("BTC/USD", "BTC-USD"), ("SOL/USD", "SOL-USD")]:
+        try:
+            u = urllib.parse.urlunparse(("https", "coinbase.com", f"/products/{prod}/ticker", "", "", ""))
+            r = requests.get(u, headers=hdr, timeout=4).json()
+            px = float(r.get("price", 0))
+            bid = float(r.get("bid", px))
+            ask = float(r.get("ask", px))
+            if px > 0:
+                out.append((sym, px, max(ask - bid, 0.0)))
+        except Exception:
+            pass
+
+    # 2. Kraken L1 Order Book (EUR/USD, USD/JPY, XAU/USD via PAXGUSD)
+    try:
+        u_kr = urllib.parse.urlunparse(("https", "kraken.com", "/0/public/Ticker", "", "pair=EURUSD,USDJPY,PAXGUSD", ""))
+        kr_res = requests.get(u_kr, headers=hdr, timeout=4).json().get("result", {})
+        kr_map = {"EUR/USD": ["ZEURZUSD", "EURUSD"], "USD/JPY": ["ZUSDZJPY", "USDJPY"], "XAU/USD": ["PAXGUSD"]}
+        for sym, keys in kr_map.items():
+            for k in keys:
+                if k in kr_res:
+                    d = kr_res[k]
+                    ask = float(d["a"][0])
+                    bid = float(d["b"][0])
+                    px = float(d["c"][0])
+                    if px > 0:
+                        out.append((sym, px, max(ask - bid, 0.0)))
+                    break
+    except Exception:
+        pass
+
+    # 3. US Equities L1 Quotes (SPY, QQQ)
+    for sym in ["SPY", "QQQ"]:
+        try:
+            u_eq = urllib.parse.urlunparse(("https", "yahoo.com", f"/v8/finance/chart/{sym}", "", "interval=1m&range=1d", ""))
+            meta = requests.get(u_eq, headers=hdr, timeout=4).json()["chart"]["result"][0]["meta"]
+            px = float(meta.get("regularMarketPrice", 0))
+            bid = float(meta.get("bid") or px)
+            ask = float(meta.get("ask") or px)
+            spread = max(ask - bid, px * 0.0001)
+            if px > 0:
+                out.append((sym, px, spread))
+        except Exception:
+            pass
+
     return out
 
 def collect_once(id_to_name):
